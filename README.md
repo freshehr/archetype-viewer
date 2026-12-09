@@ -104,6 +104,10 @@ Limits:
 
 Markmap (`markmap-view@0.18.13`) is loaded from jsDelivr when the mind map is first opened.
 
+When you change `app.js`, bump the `?v=` on its `<script>` tag in `index.html`.
+GitHub Pages lets browsers cache files for 10 minutes, and a new page with a stale
+`app.js` can fail to start.
+
 ## Run locally
 
 Any static file server works, e.g.
