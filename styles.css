@@ -201,3 +201,8 @@ footer { text-align: center; padding: 16px; font-size: 12px; color: var(--muted)
 }
 
 [hidden] { display: none !important; }
+
+/* Codes of coded values, shown with Paths */
+.ccode { display: none; font-family: var(--mono); font-size: .86em; color: var(--muted); }
+.tree.show-paths .ccode { display: inline; }
+.mm-ccode { font-family: var(--mono); font-size: .9em; opacity: .7; }

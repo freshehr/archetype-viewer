@@ -176,6 +176,9 @@ const DT_FAMILY = (t) =>
   /DATE|TIME/.test(t) ? "time" :
   /TEXT|PARSABLE/.test(t) ? "text" : "other";
 
+/** The code shown before a coded value's text when Paths is on: at0004, 433, SNOMED-CT::123 … */
+const codeOf = (c) => String(c.code).replace(/^(openehr|local)::/, "");
+
 const dtLabel = (t) => t.replace(/^DV_/, "").replace(/_/g, " ").toLowerCase();
 
 function renderTree(tree) {
@@ -213,7 +216,7 @@ function nodeEl(n) {
   for (const d of n.dataTypes ?? []) {
     if (d.details.length) body.push(`<p class="constraint"><span class="k">${esc(dtLabel(d.type))}</span> ${d.details.map(esc).join(" · ")}</p>`);
     if (d.codes.length) {
-      body.push(`<ol class="codes">${d.codes.map((c) => `<li${c.description && c.description !== c.text ? ` title="${esc(c.description)}"` : ""}>${c.value !== undefined ? `<b>${esc(c.value)}</b> ` : ""}${esc(c.text)}${c.description && c.description !== c.text ? `<span class="cdesc"> — ${esc(c.description)}</span>` : ""}</li>`).join("")}</ol>`);
+      body.push(`<ol class="codes">${d.codes.map((c) => `<li${c.description && c.description !== c.text ? ` title="${esc(c.description)}"` : ""}>${c.value !== undefined ? `<b>${esc(c.value)}</b> ` : ""}${c.code ? `<span class="ccode">${esc(codeOf(c))}::</span>` : ""}${esc(c.text)}${c.description && c.description !== c.text ? `<span class="cdesc"> — ${esc(c.description)}</span>` : ""}</li>`).join("")}</ol>`);
     }
   }
   if (n.slot) {
@@ -254,7 +257,7 @@ async function renderMindmap() {
     return;
   }
   const { Markmap, deriveOptions } = markmapModule;
-  const data = toMindmapData(state.result.tree, { showValues: $("#mm-values").checked });
+  const data = toMindmapData(state.result.tree, { showValues: $("#mm-values").checked, showCodes: $("#show-paths").checked });
   if (!state.mm) {
     svg.innerHTML = "";
     state.mm = Markmap.create(svg, deriveOptions({ initialExpandLevel: -1, spacingVertical: 6, paddingX: 10, duration: 300, maxWidth: 320 }), data);
@@ -340,6 +343,7 @@ function updateLocation() {
   const langs = state.result?.languages ?? [];
   if (state.language && langs.length && state.language !== langs[0]) p.set("lang", state.language);
   if (state.view !== "tree") p.set("view", state.view);
+  if ($("#show-paths").checked) p.set("paths", "1");
   const qs = p.toString();
   history.replaceState(null, "", qs ? `?${qs}` : location.pathname);
 }
@@ -379,7 +383,12 @@ for (const a of document.querySelectorAll("[data-example]")) {
 for (const b of document.querySelectorAll("[role=tab]")) b.addEventListener("click", () => setView(b.dataset.view));
 $("#lang").addEventListener("change", (e) => { state.language = e.target.value; render(); });
 $("#show-desc").addEventListener("change", (e) => $("#tree").classList.toggle("no-desc", !e.target.checked));
-$("#show-paths").addEventListener("change", (e) => $("#tree").classList.toggle("show-paths", e.target.checked));
+$("#show-paths").addEventListener("change", (e) => {
+  $("#tree").classList.toggle("show-paths", e.target.checked);
+  state.mmDirty = true;
+  if (state.view === "mindmap") renderMindmap();
+  updateLocation();
+});
 $("#show-ctx").addEventListener("change", (e) => { state.showContext = e.target.checked; render(); });
 $("#expand-all").addEventListener("click", () => document.querySelectorAll("#tree details").forEach((d) => (d.open = true)));
 $("#collapse-all").addEventListener("click", () => document.querySelectorAll("#tree details").forEach((d) => (d.open = false)));
@@ -396,5 +405,6 @@ wireTooltip();
 const params = new URLSearchParams(location.search);
 state.language = params.get("lang");
 state.view = params.get("view") === "mindmap" ? "mindmap" : "tree";
+if (params.get("paths") === "1") { $("#show-paths").checked = true; $("#tree").classList.add("show-paths"); }
 const initial = params.get("url");
 if (initial) { $("#url").value = initial; loadFromUrl(initial); }

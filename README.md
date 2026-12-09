@@ -6,7 +6,7 @@ A static web page that shows an openEHR archetype (ADL 1.4 or ADL 2) or template
 Codeberg and it fetches, parses and renders the file in the browser. No server code.
 
 ```
-https://<where-you-host-it>/?url=<link to the .adl / .t.json / .oet / .opt file>[&lang=nb][&view=mindmap]
+https://<where-you-host-it>/?url=<link to the .adl / .t.json / .oet / .opt file>[&lang=nb][&view=mindmap][&paths=1]
 ```
 
 Example:
@@ -23,7 +23,8 @@ Example:
 - **Tree:** RM attribute groups (data, state, protocol, activities …), then each
   element with its occurrences, data types (colour-coded), description, local coded
   values, quantity units/ranges, other primitive constraints, slot includes/excludes,
-  and ACTION pathway steps with their ISM state. Paths can be shown on demand.
+  and ACTION pathway steps with their ISM state. *Paths* shows each node's path
+  and puts the code before each coded value (`at0004::Normal`), in the mind map too.
 - **Mind map:** the same tree drawn with [Markmap](https://markmap.js.org). Hover a
   node to see its description; each value set (and each slot's allowed archetypes)
   is drawn as one boxed node. It can copy the outline as Markdown (for Markmap,

@@ -507,7 +507,8 @@ const MM_DT_FAMILY = (t) =>
  * and each code list / slot list is one boxed node rather than a fan of loose leaves.
  */
 export function toMindmapData(tree, opts = {}) {
-  const { showValues = true } = opts;
+  const { showValues = true, showCodes = false } = opts;
+  const codeOf = (c) => String(c.code).replace(/^(openehr|local)::/, "");
   const tip = (n) => {
     const parts = [n.description, n.renamedFrom ? `Archetype name: ${n.renamedFrom}` : null, n.archetypeId ? n.archetypeId : null,
       ...(n.dataTypes ?? []).flatMap((d) => d.details.map((x) => `${DT_SHORT(d.type)}: ${x}`))];
@@ -527,7 +528,7 @@ export function toMindmapData(tree, opts = {}) {
         if (!d.codes?.length) continue;
         const rows = d.codes.map((c) => {
           const desc = c.description && c.description !== c.text ? ` data-desc="${esc(c.description)}"` : "";
-          return `<div class="mm-code"${desc}>${c.value !== undefined ? `<span class="mm-val">${esc(c.value)}</span>` : ""}${esc(c.text)}</div>`;
+          return `<div class="mm-code"${desc}>${c.value !== undefined ? `<span class="mm-val">${esc(c.value)}</span>` : ""}${showCodes && c.code ? `<span class="mm-ccode">${esc(codeOf(c))}::</span>` : ""}${esc(c.text)}</div>`;
         }).join("");
         children.push({ content: `<div class="mm-box" data-family="${MM_DT_FAMILY(d.type)}">${rows}</div>`, children: [] });
       }
