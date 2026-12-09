@@ -6,7 +6,7 @@ A static web page that shows an openEHR archetype (ADL 1.4 or ADL 2) or template
 GitLab or Codeberg and it fetches, parses and renders the file in the browser. It also
 finds openEHR content repositories on GitHub, GitLab and Codeberg (see below). No server code.
 
-Live at <https://freshehr.github.io/archetype-viewer/>.
+Live at <https://freshehr.github.io/openehr-project-explorer/>.
 
 ```
 https://<where-you-host-it>/?url=<link to the .adl / .t.json / .oet / .opt file>[&lang=nb][&view=mindmap][&technical=1[&paths=wt]]
@@ -152,7 +152,7 @@ hard reload, so a new page could otherwise run with old scripts.
 Any static file server works, e.g.
 
 ```bash
-python3 -m http.server 8765 --directory archetype-viewer
+python3 -m http.server 8765 --directory openehr-project-explorer
 ```
 
 then open <http://localhost:8765/>. (Opening `index.html` as a file won't work:
