@@ -242,3 +242,11 @@ footer { text-align: center; padding: 16px; font-size: 12px; color: var(--muted)
 .mm-val { font-family: var(--mono); font-weight: 500; opacity: .7; }
 .lead-comment { max-width: 75ch; margin: 0 0 6px; }
 .lead-comment:empty { display: none; }
+
+/* Copy-path button */
+.copy-path {
+  margin-left: 4px; padding: 0 4px; border: 1px solid transparent; border-radius: 4px;
+  background: none; color: var(--muted); font-size: 12px; line-height: 1.4; cursor: pointer; vertical-align: baseline;
+}
+.copy-path:hover { border-color: var(--line); color: var(--accent); background: var(--panel); }
+.copy-path.done { color: var(--coded-i); }

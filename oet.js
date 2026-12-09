@@ -4,7 +4,7 @@
 // ehrtslib v0.21's OET compiler can't fill slots without node ids (such as
 // COMPOSITION.content), so this works on the view trees instead.
 
-import { prepareAdl, toPlain, TermLookup, buildViewTree, languagesOf, mergeComments, v } from "./model.js?v=2026-12-09.11";
+import { prepareAdl, toPlain, TermLookup, buildViewTree, languagesOf, mergeComments, addWtPaths, v } from "./model.js?v=2026-12-09.15";
 
 const FILLER_TAGS = new Set(["Content", "Items", "Item", "Context", "Activity", "Description"]);
 
@@ -184,6 +184,7 @@ export function buildOetView(lib, oet, archetypeText, language) {
           // Archetype not found: keep a marker so the template's shape stays visible.
           { label: f.conceptName ?? f.archetypeId, archetypeId: f.archetypeId, missing: true, dataTypes: [], children: [] };
         sub.label = f.name || sub.label;
+        if (f.name) sub.wtName = f.name;
         sub.occurrences = fmtOcc(f.min, f.max, hit?.node?.occurrences ?? "0..*");
         sub.path = `${slotPath}[${f.archetypeId}]`;
         return sub;
@@ -209,6 +210,7 @@ export function buildOetView(lib, oet, archetypeText, language) {
   const tree = assemble(oet.rootArchetypeId, oet);
   if (!tree) throw new Error(`The template's root archetype ${oet.rootArchetypeId} could not be loaded.`);
   tree.label = oet.name ?? tree.label;
+  addWtPaths(tree);
   return { tree, warnings, languages: [...languages] };
 }
 

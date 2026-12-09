@@ -3,7 +3,7 @@
 // coded values, slots) plus the archetype's metadata.
 // No DOM here, so it runs in the browser and in Node alike.
 
-import { OPENEHR_TERMS } from "./openehr-terminology.js?v=2026-12-09.11";
+import { OPENEHR_TERMS } from "./openehr-terminology.js?v=2026-12-09.15";
 /** RM structures that add nesting but no clinical meaning: their items are lifted up. */
 const STRUCTURAL = new Set(["ITEM_TREE", "ITEM_LIST", "ITEM_SINGLE", "ITEM_TABLE", "HISTORY"]);
 
@@ -158,6 +158,10 @@ export class TermLookup {
   text(code) {
     return this.get(code)?.text;
   }
+  /** The term's text in the archetype's original language (web template ids come from it). */
+  originalText(code) {
+    return code ? this.defs[this.fallback]?.[code]?.text : undefined;
+  }
 }
 
 /** Describe one data-type constraint under an ELEMENT's `value`. */
@@ -291,6 +295,7 @@ function makeNode(o, path, terms) {
   const t = terms.get(id);
   return {
     label: t?.text ?? rmType(o) ?? "?",
+    wtName: terms.originalText?.(id),
     description: t?.description,
     comment: t?.comment,
     rmType: rmType(o),
@@ -513,6 +518,7 @@ export function analyse(lib, adlText, requestedLanguage) {
     const fill = (n) => { if (!n.group && !n.anonymous && !n.occurrences) n.occurrences = "1..1"; n.children.forEach(fill); };
     tree.children.forEach(fill);
   }
+  addWtPaths(tree);
   const meta = buildMeta(arch, language, adlText);
   return {
     errors: result.errors ?? [],
@@ -523,6 +529,41 @@ export function analyse(lib, adlText, requestedLanguage) {
     meta,
     tree,
   };
+}
+
+// ---------- Web template (FLAT) paths ----------
+
+/** A web template node id: the name in lower snake case (Blood pressure → blood_pressure). */
+export const wtId = (name) =>
+  String(name ?? "")
+    .replace(/[æÆ]/g, "ae").replace(/[øØ]/g, "o").replace(/ß/g, "ss")
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "") || "node";
+
+const repeats = (occ) => /\.\.(\*|[2-9]|\d\d+)$/.test(occ ?? "");
+
+/**
+ * Adds `wtPath` (e.g. blood_pressure/any_event:0/systolic) to a view tree that has none,
+ * naming nodes the way web template tools do. Group rows (data, protocol …) add no step,
+ * repeating nodes get :0, and a repeated name among siblings gets _2, _3 ….
+ */
+export function addWtPaths(tree) {
+  const walk = (n, base) => {
+    const seen = new Map();
+    for (const c of n.children ?? []) {
+      if (c.group) { walk(c, base); continue; }
+      let id = wtId(c.wtName ?? c.label);
+      const k = (seen.get(id) ?? 0) + 1;
+      seen.set(id, k);
+      if (k > 1) id += `_${k}`;
+      c.wtPath = `${base}/${id}${repeats(c.occurrences) ? ":0" : ""}`;
+      walk(c, c.wtPath);
+    }
+  };
+  if (!tree || tree.wtPath) return tree;
+  tree.wtPath = wtId(tree.wtName ?? tree.label);
+  walk(tree, tree.wtPath);
+  return tree;
 }
 
 // ---------- Templates (from an ehrtslib Web Template) ----------
@@ -606,7 +647,9 @@ function wtDataType(n, lang, ordinalsFor) {
  */
 export function fromWebTemplate(wt, { language, showContext = false, ordinalsFor } = {}) {
   const lang = language ?? wt.defaultLanguage;
-  const conv = (n) => {
+  const conv = (n, base) => {
+    const repeating = n.max === -1 || n.max > 1;
+    const wtPath = base === undefined ? n.id : `${base}/${n.id}${repeating ? ":0" : ""}`;
     const isData = WT_DATA.test(n.rmType ?? "");
     const node = {
       label: n.localizedNames?.[lang] ?? n.localizedName ?? n.name,
@@ -614,6 +657,7 @@ export function fromWebTemplate(wt, { language, showContext = false, ordinalsFor
       rmType: n.rmType,
       nodeId: n.nodeId,
       path: n.aqlPath,
+      wtPath,
       occurrences: `${n.min ?? 0}..${n.max === -1 || n.max === undefined ? "*" : n.max}`,
       dataTypes: [],
       children: [],
@@ -628,7 +672,7 @@ export function fromWebTemplate(wt, { language, showContext = false, ordinalsFor
       // A choice of data types: the children are the alternatives.
       node.dataTypes.push(...kids.map((c) => wtDataType(c, lang, ordinalsFor)));
     } else {
-      node.children = kids.map(conv);
+      node.children = kids.map((c) => conv(c, wtPath));
     }
     return node;
   };
