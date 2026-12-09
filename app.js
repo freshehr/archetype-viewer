@@ -1,6 +1,6 @@
 import * as lib from "./vendor/ehrtslib-0.21.0-parser.min.js";
-import { analyse, resolveSourceUrl, toMindmapData, toMarkdown } from "./model.js?v=2026-12-09.5";
-import { templateKind } from "./template.js?v=2026-12-09.5";
+import { analyse, resolveSourceUrl, toMindmapData, toMarkdown, splitTerm } from "./model.js?v=2026-12-09.20";
+import { templateKind } from "./template.js?v=2026-12-09.20";
 
 const MARKMAP_URL = "https://cdn.jsdelivr.net/npm/markmap-view@0.18.13/+esm";
 // The full ehrtslib bundle (template flattening, Web Template) is only loaded for templates.
@@ -36,7 +36,7 @@ async function openDocument(text, src, localFiles = []) {
   try {
     if (kind) {
       showStatus("Loading template tools…");
-      const [core, T] = await Promise.all([import(CORE_URL), import("./template.js?v=2026-12-09.5")]);
+      const [core, T] = await Promise.all([import(CORE_URL), import("./template.js?v=2026-12-09.20")]);
       doc = await T.loadTemplate(core, { src, text, localFiles, onProgress: (m) => showStatus(esc(m)) });
     } else {
       doc = archetypeDoc(text);
@@ -122,7 +122,8 @@ function renderHead(r, doc) {
   else { link.hidden = true; }
   $("#author").textContent = [m.author?.name, m.author?.organisation].filter(Boolean).join(", ");
   $("#concept-desc").textContent = r.tree.description ?? "";
-  $("#concept-comment").innerHTML = r.tree.comment ? commentHtml(r.tree) : "";
+  $("#concept-comment").innerHTML = (r.tree.comment ? commentHtml(r.tree) : "") +
+    (r.tree.annotations && Object.keys(r.tree.annotations).length ? `<div class="tree">${annotationsHtml(r.tree.annotations)}</div>` : "");
 
   const rows = [
     ["Purpose", m.purpose], ["Use", m.use], ["Misuse", m.misuse],
@@ -177,10 +178,10 @@ const DT_FAMILY = (t) =>
   /DATE|TIME/.test(t) ? "time" :
   /TEXT|PARSABLE/.test(t) ? "text" : "other";
 
-/** The code shown before a coded value's text when Paths is on: at0004, 433, SNOMED-CT::123 … */
-const codeOf = (c) => String(c.code).replace(/^(openehr|local)::/, "");
+/** The code shown before a coded value's text when Technical is on: at0004, 433, SNOMED-CT::123 … */
+const codeOf = (c) => String(c.code).replace(/^local::/, "");
 
-const dtLabel = (t) => t.replace(/^DV_/, "").replace(/_/g, " ").toLowerCase();
+const dtLabel = (t) => t.replace(/^DV_/, "").replace(/_/g, " ").toLowerCase().replace(/^./, (c) => c.toUpperCase());
 
 // Laid out like wt2xt's AsciiDoc/HTML output: each entry-level archetype is a section
 // (heading, archetype id, description) followed by a Data item | Description | Allowed
@@ -215,7 +216,7 @@ function renderSection(parent, n, level, isRoot = false) {
       `<p class="sec-id"><code>${esc(rmOf(n))}: <em>${esc(n.archetypeId)}</em></code>` +
       `${n.renamedFrom ? ` <span class="muted">archetype name: ${esc(n.renamedFrom)}</span>` : ""}</p>` +
       `${usefulDesc(n) ? `<p class="sec-desc">${esc(usefulDesc(n))}</p>` : ""}${n.comment ? `<div class="sec-desc">${commentHtml(n)}</div>` : ""}` +
-      `${n.path ? `<p class="path"><code>${esc(n.path)}</code></p>` : ""}`;
+      `${pathHtml(n, "p")}`;
     parent.appendChild(det);
     body = det;
   }
@@ -243,16 +244,40 @@ function renderSection(parent, n, level, isRoot = false) {
   for (const c of n.children ?? []) walk(c, 0);
 }
 
+/** The path shown for a node: AQL, or the web template (FLAT) path. */
+const pathOf = (n) => (state.pathStyle === "wt" ? n.wtPath ?? n.path : n.path);
+
+/** Long code lists show this many values until "Show all" is clicked. */
+const CODES_SHOWN = 7;
+
+/** A node's path with a copy button. */
+const pathHtml = (n, tag = "div") => {
+  const p = pathOf(n);
+  return p ? `<${tag} class="path"><code>${esc(p)}</code><button type="button" class="copy-path" title="Copy path" aria-label="Copy path">⧉</button></${tag}>` : "";
+};
+
+/** A node's annotations (key: value), as a labelled list. */
+const annotationsHtml = (ann) =>
+  `<p class="vgroup"><span class="vlabel">Annotations:</span></p><ul class="vlist annotations">${Object.entries(ann)
+    .map(([k, val]) => `<li><span class="akey">${esc(k)}:</span> ${linkify(esc(typeof val === "string" ? val : JSON.stringify(val)))}</li>`)
+    .join("")}</ul>`;
+
 /** A node comment, marked as such (wt2xt prints it as *comment*: under the description). */
 const commentHtml = (n) => (n.comment ? `<div class="node-comment"><span class="clabel">Comment</span>${esc(n.comment)}</div>` : "");
+
+/** A value that may be a term (`openehr::125::Pressure`): its code shows only with Technical. */
+const termHtml = (x) => {
+  const { code, text } = splitTerm(x);
+  return `${code ? `<span class="ccode">${esc(code)}</span>` : ""}${esc(text)}`;
+};
 
 /** One allowed-values detail: a labelled list ("Valid units:" + items) or a plain note. */
 const detailHtml = (d) =>
   typeof d === "string"
     ? `<p class="vnote">${esc(d)}</p>`
     : d.items.length === 1 && d.items[0].length < 40
-      ? `<p class="vgroup"><span class="vlabel">${esc(d.label)}:</span> ${esc(d.items[0])}</p>`
-      : `<p class="vgroup"><span class="vlabel">${esc(d.label)}:</span></p><ul class="vlist">${d.items.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`;
+      ? `<p class="vgroup"><span class="vlabel">${esc(d.label)}:</span> ${termHtml(d.items[0])}</p>`
+      : `<p class="vgroup"><span class="vlabel">${esc(d.label)}:</span></p><ul class="vlist">${d.items.map((x) => `<li>${termHtml(x)}</li>`).join("")}</ul>`;
 
 const indent = (depth) => `style="padding-left:${10 + depth * 16}px"`;
 
@@ -267,7 +292,7 @@ function headerRow(n, depth) {
     `${n.archetypeId ? ` <span class="arch">${esc(n.archetypeId)}</span>` : ""}${flags(n)}` +
     `${!n.group && usefulDesc(n) ? `<div class="hdesc">${esc(usefulDesc(n))}</div>` : ""}` +
     `${!n.group && n.comment ? `<div class="hdesc">${commentHtml(n)}</div>` : ""}` +
-    `${!n.group && n.path ? `<div class="path"><code>${esc(n.path)}</code></div>` : ""}</td>`;
+    `${!n.group ? pathHtml(n) : ""}</td>`;
   return tr;
 }
 
@@ -279,33 +304,33 @@ function dataRow(n, depth) {
   const item = [
     `<span class="name">${esc(n.label)}</span>${n.occurrences ? ` <span class="occ">${esc(n.occurrences)}</span>` : ""}`,
     `<div class="types">${(n.dataTypes ?? []).map((d) => `<span class="dt" data-family="${DT_FAMILY(d.type)}" title="${esc(d.type)}">${esc(dtLabel(d.type))}</span>`).join("")}` +
-      `${n.slot ? `<span class="dt" data-family="slot">slot · ${esc((n.rmType ?? "").toLowerCase())}</span>` : ""}` +
+      `${n.slot ? `<span class="dt" data-family="slot">Slot · ${esc((n.rmType ?? "").toLowerCase().replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase()))}</span>` : ""}` +
       `${n.ism ? `<span class="dt" data-family="time" title="ISM state">${esc(n.ism.state ?? "?")}${n.ism.transition ? ` · ${esc(n.ism.transition)}` : ""}</span>` : ""}` +
       `${!n.dataTypes?.length && !n.slot && !n.ism && n.rmType ? `<span class="rm">${esc(n.rmType.toLowerCase().replace(/_/g, " "))}</span>` : ""}` +
       `${n.archetypeId ? `<span class="arch">${esc(n.archetypeId)}</span>` : ""}${flags(n)}</div>`,
-    n.path ? `<div class="path"><code>${esc(n.path)}</code></div>` : "",
+    pathHtml(n),
   ].join("");
 
   const desc = [];
   if (usefulDesc(n)) desc.push(`<p>${esc(usefulDesc(n))}</p>`);
   if (n.comment) desc.push(commentHtml(n));
   if (n.renamedFrom) desc.push(`<p class="muted">Archetype name: ${esc(n.renamedFrom)}</p>`);
-  for (const [k, val] of Object.entries(n.annotations ?? {})) {
-    desc.push(`<p class="muted">${esc(k)}: ${esc(typeof val === "string" ? val : JSON.stringify(val))}</p>`);
-  }
 
   const vals = [];
   for (const d of n.dataTypes ?? []) {
     if (n.dataTypes.length > 1 && (d.codes.length || d.details.length)) vals.push(`<p class="vtype">${esc(dtLabel(d.type))}</p>`);
     if (d.codes.length) {
-      vals.push(`<ul class="codes">${d.codes.map((c) => {
+      const long = d.codes.length > CODES_SHOWN;
+      vals.push(`<ul class="codes${long ? " clipped" : ""}">${d.codes.map((c, i) => {
         const cd = c.description && c.description !== c.text ? c.description : "";
-        return `<li${cd ? ` title="${esc(cd)}"` : ""}>${c.value !== undefined ? `<span class="ord">[${esc(c.value)}]</span> ` : ""}` +
+        return `<li${cd ? ` title="${esc(cd)}"` : ""}${i >= CODES_SHOWN ? ' class="extra"' : ""}>${c.value !== undefined ? `<span class="ord">[${esc(c.value)}]</span> ` : ""}` +
           `${c.code ? `<span class="ccode">${esc(codeOf(c))}::</span>` : ""}${esc(c.text)}</li>`;
-      }).join("")}</ul>`);
+      }).join("")}${long ? `<li class="more">… ${d.codes.length - CODES_SHOWN} more</li>` : ""}</ul>` +
+        (long ? `<button type="button" class="show-all" data-n="${d.codes.length}">Show all ${d.codes.length}</button>` : ""));
     }
     if (d.details.length) vals.push(d.details.map(detailHtml).join(""));
   }
+  if (n.annotations && Object.keys(n.annotations).length) vals.push(annotationsHtml(n.annotations));
   if (n.slot) {
     const inc = n.slot.includes.length ? n.slot.includes : ["any"];
     vals.push(`<p class="vgroup"><span class="vlabel">Allowed archetypes:</span></p><ul class="vlist slots">${inc.map((i) => `<li><code>${esc(i)}</code></li>`).join("")}</ul>`);
@@ -333,7 +358,7 @@ function setRowOpen(hrow, open) {
 
 $("#tree").addEventListener("click", (e) => {
   const hrow = e.target.closest?.("tr.hrow");
-  if (!hrow || e.target.closest("a")) return;
+  if (!hrow || e.target.closest("a, .copy-path, .show-all")) return;
   setRowOpen(hrow, hrow.classList.contains("closed"));
 });
 
@@ -436,7 +461,8 @@ function updateLocation() {
   const langs = state.result?.languages ?? [];
   if (state.language && langs.length && state.language !== langs[0]) p.set("lang", state.language);
   if (state.view !== "tree") p.set("view", state.view);
-  if ($("#show-paths").checked) p.set("paths", "1");
+  if ($("#show-paths").checked) p.set("technical", "1");
+  if ($("#show-paths").checked && state.pathStyle === "wt") p.set("paths", "wt");
   const qs = p.toString();
   history.replaceState(null, "", qs ? `?${qs}` : location.pathname);
 }
@@ -478,10 +504,37 @@ $("#lang").addEventListener("change", (e) => { state.language = e.target.value; 
 $("#show-desc").addEventListener("change", (e) => $("#tree").classList.toggle("no-desc", !e.target.checked));
 $("#show-paths").addEventListener("change", (e) => {
   $("#tree").classList.toggle("show-paths", e.target.checked);
+  $("#path-style-box").hidden = !e.target.checked;
   state.mmDirty = true;
   if (state.view === "mindmap") renderMindmap();
   updateLocation();
 });
+$("#tree").addEventListener("click", async (e) => {
+  const b = e.target.closest(".copy-path");
+  if (!b) return;
+  e.preventDefault(); e.stopPropagation();
+  const text = b.previousElementSibling.textContent;
+  let ok = false;
+  try { await navigator.clipboard.writeText(text); ok = true; }
+  catch {
+    // Older browsers, or no clipboard permission: copy through a hidden text box.
+    const t = Object.assign(document.createElement("textarea"), { value: text });
+    t.style.cssText = "position:fixed;opacity:0";
+    document.body.append(t); t.select();
+    ok = document.execCommand("copy"); t.remove();
+  }
+  b.textContent = ok ? "✓" : "!"; b.classList.toggle("done", ok);
+  setTimeout(() => { b.textContent = "⧉"; b.classList.remove("done"); }, 1200);
+});
+$("#tree").addEventListener("click", (e) => {
+  const b = e.target.closest(".show-all");
+  if (!b) return;
+  e.preventDefault();
+  const ul = b.previousElementSibling;
+  const open = ul.classList.toggle("clipped") === false;
+  b.textContent = open ? "Show fewer" : `Show all ${b.dataset.n}`;
+});
+$("#path-style").addEventListener("change", (e) => { state.pathStyle = e.target.value; render(); updateLocation(); });
 $("#show-ctx").addEventListener("change", (e) => { state.showContext = e.target.checked; render(); });
 $("#expand-all").addEventListener("click", () => {
   document.querySelectorAll("#tree details").forEach((d) => (d.open = true));
@@ -505,6 +558,8 @@ wireTooltip();
 const params = new URLSearchParams(location.search);
 state.language = params.get("lang");
 state.view = params.get("view") === "mindmap" ? "mindmap" : "tree";
-if (params.get("paths") === "1") { $("#show-paths").checked = true; $("#tree").classList.add("show-paths"); }
+if (params.get("technical") === "1" || params.get("paths")) { $("#show-paths").checked = true; $("#tree").classList.add("show-paths"); $("#path-style-box").hidden = false; }
+state.pathStyle = params.get("paths") === "wt" ? "wt" : "aql";
+$("#path-style").value = state.pathStyle;
 const initial = params.get("url");
 if (initial) { $("#url").value = initial; loadFromUrl(initial); }

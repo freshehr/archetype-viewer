@@ -6,7 +6,7 @@ A static web page that shows an openEHR archetype (ADL 1.4 or ADL 2) or template
 Codeberg and it fetches, parses and renders the file in the browser. No server code.
 
 ```
-https://<where-you-host-it>/?url=<link to the .adl / .t.json / .oet / .opt file>[&lang=nb][&view=mindmap][&paths=1]
+https://<where-you-host-it>/?url=<link to the .adl / .t.json / .oet / .opt file>[&lang=nb][&view=mindmap][&technical=1[&paths=wt]]
 ```
 
 Example:
@@ -25,8 +25,9 @@ Example:
   *Data item | Description | Allowed values* table; clusters and RM attribute groups
   (data, state, protocol …) are heading rows that fold. Data items show occurrences
   and data types (colour-coded); allowed values list coded values, quantity
-  units/ranges, other constraints and slot includes/excludes. *Paths* shows each
-  node's path and puts the code before each coded value (`at0004::Normal`), in the
+  units/ranges, other constraints and slot includes/excludes. *Technical* shows each
+  node's path (AQL, or the web template/FLAT path such as
+  `blood_pressure/any_event:0/systolic`: choose under *Paths*) and puts the code before each coded value (`at0004::Normal`), in the
   mind map too.
 - **Mind map:** the same tree drawn with [Markmap](https://markmap.js.org). Hover a
   node to see its description; each value set (and each slot's allowed archetypes)
@@ -162,3 +163,14 @@ Apache-2.0 ([vendor/ehrtslib-LICENSE](vendor/ehrtslib-LICENSE)).
 Download `ehrtslib-<version>-parser.min.js` and `ehrtslib-<version>-core.min.js`
 from the [releases](https://github.com/ErikSundvall/ehrtslib/releases), put them in
 `vendor/`, and change the import and `CORE_URL` at the top of `app.js`.
+
+## openEHR terminology
+
+`openehr-terminology.js` holds the openEHR Terminology (release 3.0.0, English), so
+codes such as `openehr::125` show as readable terms ("Pressure"). Tick **Technical** to
+see the code as well (`openehr::125::Pressure`). The specifications site doesn't
+allow the page to fetch the file itself, so it is bundled. To regenerate it:
+
+```bash
+python3 tools/openehr-terms.py > openehr-terminology.js
+```

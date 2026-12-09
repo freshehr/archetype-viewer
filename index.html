@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Archetype viewer</title>
-<link rel="stylesheet" href="styles.css?v=2026-12-09.5">
-<script type="module" src="app.js?v=2026-12-09.5"></script>
+<link rel="stylesheet" href="styles.css?v=2026-12-09.20">
+<script type="module" src="app.js?v=2026-12-09.20"></script>
 </head>
 <body>
 <header class="bar">
@@ -70,7 +70,8 @@
         <button role="tab" data-view="mindmap" aria-selected="false">Mind map</button>
       </div>
       <label class="lang">Language <select id="lang"></select></label>
-      <label title="Show node paths (tree) and the codes of coded values (tree and mind map)"><input type="checkbox" id="show-paths"> Paths</label>
+      <label title="Show technical detail: node paths (tree) and the codes of coded values and terms (tree and mind map)"><input type="checkbox" id="show-paths"> Technical</label>
+      <label id="path-style-box" hidden title="AQL paths, or the web template (FLAT) paths that compositions use">Paths <select id="path-style"><option value="aql">AQL</option><option value="wt">Web template</option></select></label>
       <span class="spacer"></span>
       <span class="tree-tools">
         <label><input type="checkbox" id="show-desc" checked> Descriptions</label>

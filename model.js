@@ -3,6 +3,7 @@
 // coded values, slots) plus the archetype's metadata.
 // No DOM here, so it runs in the browser and in Node alike.
 
+import { OPENEHR_TERMS } from "./openehr-terminology.js?v=2026-12-09.20";
 /** RM structures that add nesting but no clinical meaning: their items are lifted up. */
 const STRUCTURAL = new Set(["ITEM_TREE", "ITEM_LIST", "ITEM_SINGLE", "ITEM_TABLE", "HISTORY"]);
 
@@ -55,7 +56,6 @@ const group = (label, items) => ({ label, items: items.filter((x) => x !== undef
 const pushGroup = (dt, label, items) => { const g = group(label, items); if (g.items.length) dt.details.push(g); };
 
 /** One line of text for a detail (mind-map tooltip, Markdown). */
-export const detailText = (d) => (typeof d === "string" ? d : `${d.label}: ${d.items.join("; ")}`);
 
 /** wt2xt-style range: `>= 0 and < 1000`, `>= 0`, `<= 10`; a single value is returned as `= x`. */
 export function ivWords(iv) {
@@ -158,6 +158,10 @@ export class TermLookup {
   text(code) {
     return this.get(code)?.text;
   }
+  /** The term's text in the archetype's original language (web template ids come from it). */
+  originalText(code) {
+    return code ? this.defs[this.fallback]?.[code]?.text : undefined;
+  }
 }
 
 /** Describe one data-type constraint under an ELEMENT's `value`. */
@@ -224,23 +228,27 @@ function describeDataType(o, terms) {
 
   if (type === "DV_QUANTITY") {
     const prop = v(o._property) ?? v(o.property);
-    if (prop) pushGroup(dt, "Property", [`${o.property_terminology_id ?? "openehr"}::${prop}`]);
+    if (prop) pushGroup(dt, "Property", [openehrTerm(prop, v(o.property_terminology_id) ?? "openehr")]);
   }
   return dt;
 }
 
-/** openEHR terminology codes that commonly appear in archetypes. */
-export const OPENEHR_CODES = {
-  // ISM states
-  524: "initial", 526: "planned", 527: "postponed", 528: "cancelled", 529: "scheduled", 245: "active",
-  530: "suspended", 531: "aborted", 532: "completed", 533: "expired",
-  // event math functions
-  144: "maximum", 145: "minimum", 146: "mean", 147: "change", 148: "total", 149: "variation",
-  267: "mode", 268: "median", 521: "decrease", 522: "increase", 640: "actual",
-  // composition category
-  431: "persistent", 433: "event", 451: "episodic",
-  // null flavours
-  253: "unknown", 271: "no information", 272: "masked", 273: "not applicable",
+/** openEHR terminology code → rubric (all groups), from the bundled openEHR Terminology. */
+export const OPENEHR_CODES = Object.fromEntries(Object.entries(OPENEHR_TERMS).map(([code, [rubric]]) => [code, rubric]));
+
+/** `openehr::125::Pressure`: the views hide the `openehr::125::` part unless Paths is ticked. */
+export const openehrTerm = (code, terminology = "openehr") =>
+  `${terminology}::${code}::${(terminology === "openehr" && OPENEHR_CODES[code]) || ""}`.replace(/::$/, "");
+
+/** Splits `openehr::125::Pressure` into its code prefix and its text. */
+export const splitTerm = (s) => {
+  const m = /^([\w.-]+::[\w.-]+::)(.+)$/s.exec(s);
+  return m ? { code: m[1], text: m[2] } : { code: "", text: s };
+};
+/** A detail as text, with term codes kept only when asked for. */
+export const detailText = (d, showCodes = true) => {
+  const t = (x) => (showCodes ? x : splitTerm(x).text);
+  return typeof d === "string" ? d : `${d.label}: ${d.items.map(t).join("; ")}`;
 };
 
 function collectCodePhrase(cp, dt, terms) {
@@ -248,7 +256,7 @@ function collectCodePhrase(cp, dt, terms) {
   const list = cp.code_list ?? [];
   if (termId === "openehr") {
     const codes = list.length ? list : [v(cp._constraint) ?? v(cp.constraint)].filter(Boolean);
-    for (const code of codes) dt.codes.push({ code: `openehr::${code}`, text: OPENEHR_CODES[code] ?? `openehr::${code}` });
+    for (const code of codes) dt.codes.push({ code: `openehr::${code}`, text: OPENEHR_CODES[code] ?? code });
     return;
   }
   if (termId === "local" && list.length) {
@@ -287,6 +295,7 @@ function makeNode(o, path, terms) {
   const t = terms.get(id);
   return {
     label: t?.text ?? rmType(o) ?? "?",
+    wtName: terms.originalText?.(id),
     description: t?.description,
     comment: t?.comment,
     rmType: rmType(o),
@@ -509,6 +518,8 @@ export function analyse(lib, adlText, requestedLanguage) {
     const fill = (n) => { if (!n.group && !n.anonymous && !n.occurrences) n.occurrences = "1..1"; n.children.forEach(fill); };
     tree.children.forEach(fill);
   }
+  addWtPaths(tree);
+  addAnnotations(tree, annotationsByPath(arch.annotations ? arch : { annotations: adlAnnotations(adlText) }, language, orig));
   const meta = buildMeta(arch, language, adlText);
   return {
     errors: result.errors ?? [],
@@ -519,6 +530,107 @@ export function analyse(lib, adlText, requestedLanguage) {
     meta,
     tree,
   };
+}
+
+// ---------- Annotations ----------
+
+const plainValue = (x) => (typeof x === "string" ? x : v(x?.value) ?? v(x) ?? JSON.stringify(x));
+
+/**
+ * An archetype's annotations for one language as path → { key: value }.
+ * ADL 2 nests them as documentation → language → path → items; ADL 1.4 adds `items` levels.
+ */
+export function annotationsByPath(arch, language, fallback) {
+  const out = new Map();
+  let doc = arch?.annotations;
+  doc = doc?.documentation ?? doc?.items ?? doc;
+  if (!doc || typeof doc !== "object") return out;
+  const bag = doc[language] ?? doc[fallback] ?? Object.values(doc)[0];
+  for (const [path, kv] of Object.entries(bag?.items ?? bag ?? {})) {
+    const items = kv?.items ?? kv;
+    if (!items || typeof items !== "object") continue;
+    const clean = Object.fromEntries(Object.entries(items).map(([k, x]) => [k, plainValue(x)]));
+    if (Object.keys(clean).length) out.set(path.replace(/\/$/, "") || "/", clean);
+  }
+  return out;
+}
+
+/**
+ * The annotations section read from ADL text, as nested objects (documentation/items levels kept).
+ * ehrtslib drops ADL 1.4 annotations, so this is the fallback.
+ */
+export function adlAnnotations(text) {
+  const m = /^annotations\b[^\S\n]*(=\s*<)?/m.exec(text ?? "");
+  if (!m) return undefined;
+  const root = {};
+  const stack = [root];
+  let depth = m[1] ? 1 : 0;
+  const re = /\["((?:[^"\\]|\\.)*)"\]\s*=\s*<\s*"((?:[^"\\]|\\.)*)"\s*>|\["((?:[^"\\]|\\.)*)"\]\s*=\s*<|(\w+)\s*=\s*<|(>)|^(\w+)\s*$/gm;
+  re.lastIndex = m.index + m[0].length;
+  const un = (x) => x.replace(/\\(.)/g, "$1");
+  for (let t; (t = re.exec(text)); ) {
+    const top = stack[stack.length - 1];
+    if (t[1] !== undefined) top[un(t[1])] = un(t[2]);
+    else if (t[3] !== undefined || t[4] !== undefined) {
+      const k = t[3] !== undefined ? un(t[3]) : t[4];
+      stack.push((top[k] = {}));
+      depth++;
+    } else if (t[5]) {
+      stack.pop(); depth--;
+      if (depth <= 0 || !stack.length) break;
+    } else if (t[6] && depth === 0 && t[6] !== "annotations") break; // next section (ADL 2 style, no "= <")
+  }
+  return Object.keys(root).length ? root : undefined;
+}
+
+/** Puts annotations on the nodes they name (or the nearest node above, e.g. for …/value paths). */
+export function addAnnotations(tree, byPath) {
+  if (!byPath?.size) return tree;
+  const nodes = new Map();
+  const walk = (n) => { if (n.path && !n.group) nodes.set(n.path, n); (n.children ?? []).forEach(walk); };
+  walk(tree);
+  for (const [path, kv] of byPath) {
+    let p = path, node = nodes.get(p);
+    while (!node && p.includes("/")) { p = p.slice(0, p.lastIndexOf("/")) || "/"; node = nodes.get(p); if (p === "/") break; }
+    node ??= tree;
+    node.annotations = { ...(node.annotations ?? {}), ...kv };
+  }
+  return tree;
+}
+
+// ---------- Web template (FLAT) paths ----------
+
+/** A web template node id: the name in lower snake case (Blood pressure → blood_pressure). */
+export const wtId = (name) =>
+  String(name ?? "")
+    .replace(/[æÆ]/g, "ae").replace(/[øØ]/g, "o").replace(/ß/g, "ss")
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "") || "node";
+
+const repeats = (occ) => /\.\.(\*|[2-9]|\d\d+)$/.test(occ ?? "");
+
+/**
+ * Adds `wtPath` (e.g. blood_pressure/any_event:0/systolic) to a view tree that has none,
+ * naming nodes the way web template tools do. Group rows (data, protocol …) add no step,
+ * repeating nodes get :0, and a repeated name among siblings gets _2, _3 ….
+ */
+export function addWtPaths(tree) {
+  const walk = (n, base) => {
+    const seen = new Map();
+    for (const c of n.children ?? []) {
+      if (c.group) { walk(c, base); continue; }
+      let id = wtId(c.wtName ?? c.label);
+      const k = (seen.get(id) ?? 0) + 1;
+      seen.set(id, k);
+      if (k > 1) id += `_${k}`;
+      c.wtPath = `${base}/${id}${repeats(c.occurrences) ? ":0" : ""}`;
+      walk(c, c.wtPath);
+    }
+  };
+  if (!tree || tree.wtPath) return tree;
+  tree.wtPath = wtId(tree.wtName ?? tree.label);
+  walk(tree, tree.wtPath);
+  return tree;
 }
 
 // ---------- Templates (from an ehrtslib Web Template) ----------
@@ -602,7 +714,9 @@ function wtDataType(n, lang, ordinalsFor) {
  */
 export function fromWebTemplate(wt, { language, showContext = false, ordinalsFor } = {}) {
   const lang = language ?? wt.defaultLanguage;
-  const conv = (n) => {
+  const conv = (n, base) => {
+    const repeating = n.max === -1 || n.max > 1;
+    const wtPath = base === undefined ? n.id : `${base}/${n.id}${repeating ? ":0" : ""}`;
     const isData = WT_DATA.test(n.rmType ?? "");
     const node = {
       label: n.localizedNames?.[lang] ?? n.localizedName ?? n.name,
@@ -610,6 +724,7 @@ export function fromWebTemplate(wt, { language, showContext = false, ordinalsFor
       rmType: n.rmType,
       nodeId: n.nodeId,
       path: n.aqlPath,
+      wtPath,
       occurrences: `${n.min ?? 0}..${n.max === -1 || n.max === undefined ? "*" : n.max}`,
       dataTypes: [],
       children: [],
@@ -624,7 +739,7 @@ export function fromWebTemplate(wt, { language, showContext = false, ordinalsFor
       // A choice of data types: the children are the alternatives.
       node.dataTypes.push(...kids.map((c) => wtDataType(c, lang, ordinalsFor)));
     } else {
-      node.children = kids.map(conv);
+      node.children = kids.map((c) => conv(c, wtPath));
     }
     return node;
   };
@@ -635,7 +750,7 @@ export function fromWebTemplate(wt, { language, showContext = false, ordinalsFor
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
-const DT_SHORT = (t) => t.replace(/^DV_/, "").replace(/_/g, " ").toLowerCase();
+const DT_SHORT = (t) => t.replace(/^DV_/, "").replace(/_/g, " ").toLowerCase().replace(/^./, (c) => c.toUpperCase());
 
 const MM_DT_FAMILY = (t) =>
   /CODED|ORDINAL|SCALE|CODE_PHRASE|BOOLEAN/.test(t) ? "coded" : /QUANTITY|COUNT|PROPORTION|DURATION/.test(t) ? "quantity" : /DATE|TIME/.test(t) ? "time" : "text";
@@ -647,12 +762,12 @@ const MM_DT_FAMILY = (t) =>
  */
 export function toMindmapData(tree, opts = {}) {
   const { showValues = true, showCodes = false } = opts;
-  const codeOf = (c) => String(c.code).replace(/^(openehr|local)::/, "");
+  const codeOf = (c) => String(c.code).replace(/^local::/, "");
   const tip = (n) => {
     const desc = n.description && !/^(\*|@ internal @)$/.test(n.description.trim()) && n.description !== n.label ? n.description : null;
     const parts = [desc, n.comment ? `Comment: ${n.comment}` : null, n.renamedFrom ? `Archetype name: ${n.renamedFrom}` : null,
       n.archetypeId ? n.archetypeId : null,
-      ...(n.dataTypes ?? []).flatMap((d) => d.details.map((x) => detailText(x)))];
+      ...(n.dataTypes ?? []).flatMap((d) => d.details.map((x) => detailText(x, showCodes)))];
     const text = parts.filter(Boolean).join("\n\n");
     return text ? ` data-desc="${esc(text)}"` : "";
   };
