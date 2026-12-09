@@ -4,7 +4,7 @@
 // ehrtslib v0.21's OET compiler can't fill slots without node ids (such as
 // COMPOSITION.content), so this works on the view trees instead.
 
-import { prepareAdl, toPlain, TermLookup, buildViewTree, languagesOf, mergeComments, addWtPaths, v } from "./model.js?v=2026-12-09.15";
+import { prepareAdl, toPlain, TermLookup, buildViewTree, languagesOf, mergeComments, addWtPaths, addAnnotations, annotationsByPath, adlAnnotations, v } from "./model.js?v=2026-12-09.20";
 
 const FILLER_TAGS = new Set(["Content", "Items", "Item", "Context", "Activity", "Description"]);
 
@@ -162,6 +162,7 @@ export function buildOetView(lib, oet, archetypeText, language) {
     // ADL 1.4: no occurrences means mandatory.
     const fill = (n) => { if (!n.group && !n.anonymous && !n.occurrences) n.occurrences = "1..1"; n.children.forEach(fill); };
     tree.children.forEach(fill);
+    addAnnotations(tree, annotationsByPath(arch.annotations ? arch : { annotations: adlAnnotations(archetypeText(id)) }, terms.language, langs[0]));
     tree.archetypeId = id;
     return tree;
   };

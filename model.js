@@ -3,7 +3,7 @@
 // coded values, slots) plus the archetype's metadata.
 // No DOM here, so it runs in the browser and in Node alike.
 
-import { OPENEHR_TERMS } from "./openehr-terminology.js?v=2026-12-09.15";
+import { OPENEHR_TERMS } from "./openehr-terminology.js?v=2026-12-09.20";
 /** RM structures that add nesting but no clinical meaning: their items are lifted up. */
 const STRUCTURAL = new Set(["ITEM_TREE", "ITEM_LIST", "ITEM_SINGLE", "ITEM_TABLE", "HISTORY"]);
 
@@ -519,6 +519,7 @@ export function analyse(lib, adlText, requestedLanguage) {
     tree.children.forEach(fill);
   }
   addWtPaths(tree);
+  addAnnotations(tree, annotationsByPath(arch.annotations ? arch : { annotations: adlAnnotations(adlText) }, language, orig));
   const meta = buildMeta(arch, language, adlText);
   return {
     errors: result.errors ?? [],
@@ -529,6 +530,72 @@ export function analyse(lib, adlText, requestedLanguage) {
     meta,
     tree,
   };
+}
+
+// ---------- Annotations ----------
+
+const plainValue = (x) => (typeof x === "string" ? x : v(x?.value) ?? v(x) ?? JSON.stringify(x));
+
+/**
+ * An archetype's annotations for one language as path → { key: value }.
+ * ADL 2 nests them as documentation → language → path → items; ADL 1.4 adds `items` levels.
+ */
+export function annotationsByPath(arch, language, fallback) {
+  const out = new Map();
+  let doc = arch?.annotations;
+  doc = doc?.documentation ?? doc?.items ?? doc;
+  if (!doc || typeof doc !== "object") return out;
+  const bag = doc[language] ?? doc[fallback] ?? Object.values(doc)[0];
+  for (const [path, kv] of Object.entries(bag?.items ?? bag ?? {})) {
+    const items = kv?.items ?? kv;
+    if (!items || typeof items !== "object") continue;
+    const clean = Object.fromEntries(Object.entries(items).map(([k, x]) => [k, plainValue(x)]));
+    if (Object.keys(clean).length) out.set(path.replace(/\/$/, "") || "/", clean);
+  }
+  return out;
+}
+
+/**
+ * The annotations section read from ADL text, as nested objects (documentation/items levels kept).
+ * ehrtslib drops ADL 1.4 annotations, so this is the fallback.
+ */
+export function adlAnnotations(text) {
+  const m = /^annotations\b[^\S\n]*(=\s*<)?/m.exec(text ?? "");
+  if (!m) return undefined;
+  const root = {};
+  const stack = [root];
+  let depth = m[1] ? 1 : 0;
+  const re = /\["((?:[^"\\]|\\.)*)"\]\s*=\s*<\s*"((?:[^"\\]|\\.)*)"\s*>|\["((?:[^"\\]|\\.)*)"\]\s*=\s*<|(\w+)\s*=\s*<|(>)|^(\w+)\s*$/gm;
+  re.lastIndex = m.index + m[0].length;
+  const un = (x) => x.replace(/\\(.)/g, "$1");
+  for (let t; (t = re.exec(text)); ) {
+    const top = stack[stack.length - 1];
+    if (t[1] !== undefined) top[un(t[1])] = un(t[2]);
+    else if (t[3] !== undefined || t[4] !== undefined) {
+      const k = t[3] !== undefined ? un(t[3]) : t[4];
+      stack.push((top[k] = {}));
+      depth++;
+    } else if (t[5]) {
+      stack.pop(); depth--;
+      if (depth <= 0 || !stack.length) break;
+    } else if (t[6] && depth === 0 && t[6] !== "annotations") break; // next section (ADL 2 style, no "= <")
+  }
+  return Object.keys(root).length ? root : undefined;
+}
+
+/** Puts annotations on the nodes they name (or the nearest node above, e.g. for …/value paths). */
+export function addAnnotations(tree, byPath) {
+  if (!byPath?.size) return tree;
+  const nodes = new Map();
+  const walk = (n) => { if (n.path && !n.group) nodes.set(n.path, n); (n.children ?? []).forEach(walk); };
+  walk(tree);
+  for (const [path, kv] of byPath) {
+    let p = path, node = nodes.get(p);
+    while (!node && p.includes("/")) { p = p.slice(0, p.lastIndexOf("/")) || "/"; node = nodes.get(p); if (p === "/") break; }
+    node ??= tree;
+    node.annotations = { ...(node.annotations ?? {}), ...kv };
+  }
+  return tree;
 }
 
 // ---------- Web template (FLAT) paths ----------

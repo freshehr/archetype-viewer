@@ -250,3 +250,13 @@ footer { text-align: center; padding: 16px; font-size: 12px; color: var(--muted)
 }
 .copy-path:hover { border-color: var(--line); color: var(--accent); background: var(--panel); }
 .copy-path.done { color: var(--coded-i); }
+
+/* Long code lists: first 7, then "Show all" */
+ul.codes.clipped li.extra { display: none; }
+ul.codes li.more { display: none; list-style: none; color: var(--muted); }
+ul.codes.clipped li.more { display: list-item; }
+.show-all {
+  margin: 0 0 6px; padding: 0; border: 0; background: none; cursor: pointer;
+  color: var(--accent); font-size: 13px; text-decoration: underline; text-underline-offset: 2px;
+}
+.tree ul.vlist.annotations .akey { color: var(--muted); font-family: var(--mono); font-size: 12.5px; }
