@@ -1,17 +1,28 @@
-// Finds public repositories tagged with a topic (default `openehr-content`) on
-// GitHub and Codeberg, and lists the archetypes and templates in each one with a
-// link to view them in the archetype viewer. Runs entirely in the browser.
+// Finds public repositories tagged with any of a set of topics (by default
+// `openehr-content` and `openehr-knowledge-resources`) on GitHub and Codeberg, and
+// lists the templates and archetypes in each one, with the root node's
+// description and a link to view them in the archetype viewer. Runs in the browser.
 
-import { listRepoPaths, viewUrlFor } from "./template.js?v=2026-12-09.21";
+import { listRepoPaths, viewUrlFor, resolveSourceUrl } from "./template.js?v=2026-12-09.22";
+import { summarise, fileGroup, fileFormat, rmTypeOf } from "./summary.js?v=2026-12-09.22";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const CACHE_MS = 10 * 60 * 1000;
 const TOPIC_RE = /^[a-z0-9][a-z0-9-]{0,49}$/;
+const DEFAULT_TOPICS = ["openehr-content", "openehr-knowledge-resources"];
+const HOSTS = ["github", "codeberg"];
+const HOST_LABEL = { github: "GitHub", codeberg: "Codeberg" };
+// Descriptions are shown in the browser's language when a file has it.
+const LANG = (navigator.language || "en").split("-")[0].toLowerCase();
 
-const state = { topic: "openehr-content", repos: { github: [], codeberg: [] }, status: { github: "", codeberg: "" }, stale: {} };
+const state = { topics: DEFAULT_TOPICS, repos: { github: [], codeberg: [] }, status: {}, stale: {} };
 
-// ---------- Fetching ----------
+const topicLink = (host, topic) => host === "github"
+  ? `https://github.com/topics/${encodeURIComponent(topic)}`
+  : `https://codeberg.org/explore/repos?q=${encodeURIComponent(topic)}&topic=1`;
+
+// ---------- Session cache ----------
 
 function cached(key) {
   try {
@@ -24,10 +35,9 @@ function store(key, data) {
   try { sessionStorage.setItem(key, JSON.stringify({ t: Date.now(), data })); } catch { /* quota */ }
 }
 
+// ---------- Repository search ----------
+
 async function searchGithub(topic) {
-  const key = `oc-search:github:${topic}`;
-  const hit = cached(key);
-  if (hit) return hit;
   const out = [];
   for (let page = 1; page <= 10; page++) {
     const res = await fetch(`https://api.github.com/search/repositories?q=${encodeURIComponent(`topic:${topic}`)}&per_page=100&page=${page}`, {
@@ -47,14 +57,10 @@ async function searchGithub(topic) {
     }
     if (out.length >= (json.total_count ?? 0) || !(json.items ?? []).length) break;
   }
-  store(key, out);
   return out;
 }
 
 async function searchCodeberg(topic) {
-  const key = `oc-search:codeberg:${topic}`;
-  const hit = cached(key);
-  if (hit) return hit;
   const out = [];
   for (let page = 1; page <= 10; page++) {
     const res = await fetch(`https://codeberg.org/api/v1/repos/search?q=${encodeURIComponent(topic)}&topic=true&limit=50&page=${page}`);
@@ -62,8 +68,7 @@ async function searchCodeberg(topic) {
       if (res.status === 429) throw new Error("Codeberg is limiting searches right now. Try again in a few minutes.");
       throw new Error(`Codeberg answered ${res.status}`);
     }
-    const json = await res.json();
-    const data = json.data ?? [];
+    const data = (await res.json()).data ?? [];
     for (const r of data) {
       // `topic=true` matches topics by prefix, so keep exact matches only.
       if (!(r.topics ?? []).map((t) => t.toLowerCase()).includes(topic)) continue;
@@ -75,29 +80,45 @@ async function searchCodeberg(topic) {
     }
     if (data.length < 50) break;
   }
-  store(key, out);
   return out;
 }
 
-// The last good answer per host and topic, kept across visits so a throttled
-// search still shows something (marked with its age).
-const lastKey = (host) => `oc-last:${host}:${state.topic}`;
+/** Repositories on `host` with any of the topics; a topic whose search fails is reported, the rest kept. */
+async function searchHost(host) {
+  const fn = host === "github" ? searchGithub : searchCodeberg;
+  const byId = new Map();
+  const errors = [];
+  for (const topic of state.topics) {
+    const key = `oc-search:${host}:${topic}`;
+    try {
+      let repos = cached(key);
+      if (!repos) { repos = await fn(topic); store(key, repos); }
+      for (const r of repos) byId.set(`${r.owner}/${r.repo}`.toLowerCase(), r);
+    } catch (e) {
+      // Codeberg answers a throttled search with a 429 that carries no CORS header,
+      // so the browser only sees a network error.
+      errors.push(e instanceof TypeError
+        ? (host === "codeberg" ? "Codeberg did not answer; it often limits API searches for a few minutes." : "Could not reach GitHub.")
+        : e.message);
+    }
+  }
+  return { repos: [...byId.values()], error: errors[0], complete: !errors.length };
+}
+
+// The last complete answer per host and topic set, kept across visits so a
+// throttled search still shows something (marked with its age).
+const lastKey = (host) => `oc-last:${host}:${state.topics.join(",")}`;
 
 async function load(host) {
-  const fn = host === "github" ? searchGithub : searchCodeberg;
   state.status[host] = "loading";
   state.stale[host] = undefined;
   renderStatus();
-  try {
-    state.repos[host] = await fn(state.topic);
-    state.status[host] = "ok";
-    try { localStorage.setItem(lastKey(host), JSON.stringify({ t: Date.now(), data: state.repos[host] })); } catch { /* storage unavailable */ }
-  } catch (e) {
-    // Codeberg answers a throttled search with a 429 that carries no CORS header,
-    // so the browser only sees a network error.
-    state.status[host] = e instanceof TypeError
-      ? (host === "codeberg" ? "Codeberg did not answer; it often limits API searches for a few minutes." : "Could not reach GitHub.")
-      : e.message;
+  const { repos, error, complete } = await searchHost(host);
+  state.repos[host] = repos;
+  state.status[host] = error ?? "ok";
+  if (complete) {
+    try { localStorage.setItem(lastKey(host), JSON.stringify({ t: Date.now(), data: repos })); } catch { /* storage unavailable */ }
+  } else if (!repos.length) {
     let last;
     try { last = JSON.parse(localStorage.getItem(lastKey(host)) ?? "null"); } catch { /* storage unavailable */ }
     state.repos[host] = last?.data ?? [];
@@ -107,28 +128,25 @@ async function load(host) {
   render();
 }
 
-// ---------- Rendering ----------
-
-const HOST_LABEL = { github: "GitHub", codeberg: "Codeberg" };
+// ---------- Rendering: repositories ----------
 
 function renderStatus() {
-  $("source-status").innerHTML = ["github", "codeberg"].map((h) => {
+  $("source-status").innerHTML = HOSTS.map((h) => {
     const s = state.status[h];
+    const n = state.repos[h].length;
+    const count = `${n} ${n === 1 ? "repository" : "repositories"}`;
     if (s === "loading") return `<span>${HOST_LABEL[h]}: searching…</span>`;
-    if (s === "ok") return `<span>${HOST_LABEL[h]}: ${state.repos[h].length} ${state.repos[h].length === 1 ? "repository" : "repositories"}</span>`;
+    if (s === "ok") return `<span>${HOST_LABEL[h]}: ${count}</span>`;
     if (!s) return "";
-    const site = h === "github" ? $("gh-topic-link").href : $("cb-topic-link").href;
-    const stale = state.stale[h] ? ` Showing the ${state.repos[h].length} found ${esc(relTime(new Date(state.stale[h]).toISOString()))}.` : "";
-    return `<span class="err">${HOST_LABEL[h]}: ${esc(s)}${stale} <a href="${esc(site)}" target="_blank" rel="noopener">See on ${HOST_LABEL[h]}</a> <button class="ghost" data-retry="${h}">Retry</button></span>`;
+    const shown = state.stale[h] ? ` Showing the ${count} found ${esc(relTime(new Date(state.stale[h]).toISOString()))}.`
+      : n ? ` Showing ${count} from the topics that answered.` : "";
+    return `<span class="err">${HOST_LABEL[h]}: ${esc(s)}${shown} <button class="ghost" data-retry="${h}">Retry</button></span>`;
   }).join("");
 }
 
-function fileKind(path) {
-  if (/\.t\.json$/i.test(path)) return "template";
-  if (/\.oet$/i.test(path)) return "template (oet)";
-  if (/\.opt$/i.test(path)) return "OPT";
-  if (/\.adls$/i.test(path)) return "ADL 2";
-  return "archetype";
+function renderTopicLinks() {
+  $("topic-links").innerHTML = HOSTS.map((h) => `${HOST_LABEL[h]}: ${state.topics.map((t) =>
+    `<a href="${esc(topicLink(h, t))}" target="_blank" rel="noopener">#${esc(t)}</a>`).join(", ")}`).join(" · ");
 }
 
 function relTime(iso) {
@@ -147,6 +165,8 @@ function matches(r, q) {
   return q.toLowerCase().split(/\s+/).filter(Boolean).every((w) => hay.includes(w));
 }
 
+const repoId = (r) => `${r.host}:${r.owner}/${r.repo}`;
+
 function render() {
   const q = $("filter").value.trim();
   const host = $("host").value;
@@ -160,29 +180,54 @@ function render() {
 
   const busy = Object.values(state.status).includes("loading");
   if (!list.length) {
-    $("results").innerHTML = `<p class="none">${busy ? "Searching…" : q || host ? "No repositories match the filter." : "No repositories found with this topic."}</p>`;
+    $("results").innerHTML = `<p class="none">${busy ? "Searching…" : q || host ? "No repositories match the filter." : "No repositories found with these topics."}</p>`;
     return;
   }
-  $("results").innerHTML = list.map((r) => {
-    const id = `${r.host}:${r.owner}/${r.repo}`;
-    return `<article class="repo" data-id="${esc(id)}">
+  $("results").innerHTML = list.map((r) => `<article class="repo" data-id="${esc(repoId(r))}">
       <div class="repo-top">
         <a class="repo-name" href="${esc(r.url)}" target="_blank" rel="noopener"><span class="owner">${esc(r.owner)} /</span> ${esc(r.repo)}</a>
         <span class="host ${r.host}">${HOST_LABEL[r.host]}</span>
         ${r.archived ? `<span class="chip">archived</span>` : ""}
-        <span class="repo-meta">★ ${r.stars} · updated ${esc(relTime(r.updated))}</span>
+        <span class="repo-meta"><a href="${esc(r.url)}#readme" target="_blank" rel="noopener">README</a> · ★ ${r.stars} · updated ${esc(relTime(r.updated))}</span>
       </div>
-      <p class="repo-desc">${esc(r.description)}</p>
-      <div class="topics">${r.topics.map((t) => `<button type="button" data-topic="${esc(t)}" title="Filter by ${esc(t)}">${esc(t)}</button>`).join("")}</div>
-      <details data-files><summary>Archetypes and templates</summary><div class="files-body"><p class="files-note">Listing…</p></div></details>
-    </article>`;
-  }).join("");
+      ${r.description.trim()
+        ? `<p class="repo-desc">${esc(r.description)}</p>`
+        : `<p class="repo-desc missing">No description on ${HOST_LABEL[r.host]}.</p>`}
+      <div class="topics">${r.topics.map((t) => `<button type="button" class="${state.topics.includes(t) ? "searched" : ""}" data-topic="${esc(t)}" title="Filter by ${esc(t)}">${esc(t)}</button>`).join("")}</div>
+      <details data-files><summary>Templates and archetypes</summary><div class="files-body"><p class="files-note">Listing…</p></div></details>
+    </article>`).join("");
   for (const el of $("results").querySelectorAll("details[data-files]")) {
-    el.addEventListener("toggle", () => { if (el.open) showFiles(el); }, { once: false });
+    el.addEventListener("toggle", () => { if (el.open) showFiles(el); });
   }
 }
 
-const repoById = (id) => [...state.repos.github, ...state.repos.codeberg].find((r) => `${r.host}:${r.owner}/${r.repo}` === id);
+// ---------- Rendering: files in a repository ----------
+
+const repoById = (id) => [...state.repos.github, ...state.repos.codeberg].find((r) => repoId(r) === id);
+const baseName = (p) => p.split("/").pop().replace(/\.(adls?|oet|opt|t\.json)$/i, "");
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+function fileRow(r, path) {
+  const view = viewUrlFor(r, path);
+  const rm = fileGroup(path) === "archetype" ? rmTypeOf(path) : undefined;
+  return `<li data-src="${esc(resolveSourceUrl(view).fetchUrl)}" data-path="${esc(path)}">
+    <div class="f-head">
+      <a class="f-name" href="./?url=${encodeURIComponent(view)}">${esc(baseName(path))}</a>
+      ${rm ? `<span class="f-rm">${esc(rm)}</span>` : ""}
+      <span class="f-fmt">${esc(fileFormat(path))}</span>
+    </div>
+    <div class="f-desc pending">…</div>
+    <div class="f-path">${esc(path)}</div>
+  </li>`;
+}
+
+function fileGroupHtml(r, kind, paths) {
+  if (!paths.length) return "";
+  return `<section class="f-group ${kind}">
+    <h3>${kind === "template" ? "Templates" : "Archetypes"} <span>${paths.length}</span></h3>
+    <ul class="files-list">${paths.map((p) => fileRow(r, p)).join("")}</ul>
+  </section>`;
+}
 
 async function showFiles(details) {
   if (details.dataset.loaded) return;
@@ -195,20 +240,80 @@ async function showFiles(details) {
       body.innerHTML = `<p class="files-note">No .adl, .adls, .oet, .opt or .t.json files on <code>${esc(r.ref)}</code>.</p>`;
       return;
     }
-    paths.sort((a, b) => a.localeCompare(b));
-    body.innerHTML = `<p class="files-note">${paths.length} files on <code>${esc(r.ref)}</code></p><ul class="files-list">${paths.map((p) =>
-      `<li><span class="kind">${fileKind(p)}</span><a href="./?url=${encodeURIComponent(viewUrlFor(r, p))}">${esc(p)}</a></li>`).join("")}</ul>`;
+    const templates = paths.filter((p) => fileGroup(p) === "template").sort((a, b) => baseName(a).localeCompare(baseName(b)));
+    const archetypes = paths.filter((p) => fileGroup(p) === "archetype")
+      .sort((a, b) => (rmTypeOf(a) ?? "").localeCompare(rmTypeOf(b) ?? "") || baseName(a).localeCompare(baseName(b)));
+    details.querySelector("summary").textContent =
+      `Templates and archetypes: ${plural(templates.length, "template", "templates")}, ${plural(archetypes.length, "archetype", "archetypes")}`;
+    body.innerHTML = `<p class="files-note">On <code>${esc(r.ref)}</code></p>`
+      + fileGroupHtml(r, "template", templates) + fileGroupHtml(r, "archetype", archetypes);
+    for (const li of body.querySelectorAll("li[data-src]")) observer.observe(li);
   } catch (e) {
     delete details.dataset.loaded;
     body.innerHTML = `<p class="files-note">${esc(e.message)}</p>`;
   }
 }
 
+// Each file is fetched only when its row scrolls into view, a few at a time.
+const observer = new IntersectionObserver((entries) => {
+  for (const e of entries) {
+    if (!e.isIntersecting) continue;
+    observer.unobserve(e.target);
+    enqueue(e.target);
+  }
+}, { rootMargin: "200px" });
+
+const queue = [];
+let running = 0;
+function enqueue(li) {
+  queue.push(li);
+  pump();
+}
+function pump() {
+  while (running < 6 && queue.length) {
+    const li = queue.shift();
+    running++;
+    describe(li).finally(() => { running--; pump(); });
+  }
+}
+
+async function describe(li) {
+  const { src, path } = li.dataset;
+  const key = `oc-sum:${LANG}:${src}`;
+  let sum = cached(key);
+  if (!sum) {
+    try {
+      const res = await fetch(src);
+      if (!res.ok) throw new Error(`${res.status}`);
+      sum = summarise(path, await res.text(), LANG);
+      store(key, sum);
+    } catch {
+      sum = { failed: true };
+    }
+  }
+  const desc = li.querySelector(".f-desc");
+  desc.classList.remove("pending");
+  desc.textContent = sum.failed ? "Could not read the file." : sum.description ?? "No description.";
+  desc.classList.toggle("missing", !!sum.failed || !sum.description);
+  if (sum.name) {
+    const a = li.querySelector(".f-name");
+    if (sum.name !== a.textContent) {
+      a.title = baseName(path);
+      a.textContent = sum.name;
+    }
+  }
+}
+
 // ---------- Wiring ----------
+
+function parseTopics(s) {
+  const list = [...new Set(String(s ?? "").toLowerCase().split(/[\s,]+/).filter(Boolean))];
+  return list.length && list.length <= 5 && list.every((t) => TOPIC_RE.test(t)) ? list : undefined;
+}
 
 function syncUrl() {
   const p = new URLSearchParams();
-  if (state.topic !== "openehr-content") p.set("topic", state.topic);
+  if (state.topics.join(",") !== DEFAULT_TOPICS.join(",")) p.set("topic", state.topics.join(","));
   if ($("filter").value.trim()) p.set("q", $("filter").value.trim());
   if ($("host").value) p.set("host", $("host").value);
   if ($("sort").value !== "updated") p.set("sort", $("sort").value);
@@ -216,29 +321,26 @@ function syncUrl() {
   history.replaceState(null, "", qs ? `?${qs}` : location.pathname);
 }
 
-function setTopic(topic) {
-  state.topic = topic;
-  $("topic").value = topic;
-  $("gh-topic-link").href = `https://github.com/topics/${encodeURIComponent(topic)}`;
-  $("cb-topic-link").href = `https://codeberg.org/explore/repos?q=${encodeURIComponent(topic)}&topic=1`;
+function setTopics(topics) {
+  state.topics = topics;
+  $("topic").value = topics.join(", ");
+  renderTopicLinks();
   state.repos = { github: [], codeberg: [] };
-  load("github");
-  load("codeberg");
+  for (const h of HOSTS) load(h);
 }
 
 function init() {
   const p = new URLSearchParams(location.search);
-  const topic = (p.get("topic") ?? "").toLowerCase();
   $("filter").value = p.get("q") ?? "";
-  if (["github", "codeberg"].includes(p.get("host"))) $("host").value = p.get("host");
+  if (HOSTS.includes(p.get("host"))) $("host").value = p.get("host");
   if (["stars", "name"].includes(p.get("sort"))) $("sort").value = p.get("sort");
 
   $("search-form").addEventListener("submit", (e) => e.preventDefault());
   for (const id of ["filter", "host", "sort"]) $(id).addEventListener("input", () => { render(); syncUrl(); });
   $("topic").addEventListener("change", () => {
-    const t = $("topic").value.trim().toLowerCase();
-    if (!TOPIC_RE.test(t)) { $("topic").value = state.topic; return; }
-    setTopic(t);
+    const t = parseTopics($("topic").value);
+    if (!t) { $("topic").value = state.topics.join(", "); return; }
+    setTopics(t);
     syncUrl();
   });
   $("results").addEventListener("click", (e) => {
@@ -253,7 +355,7 @@ function init() {
     if (b) load(b.dataset.retry);
   });
 
-  setTopic(TOPIC_RE.test(topic) ? topic : "openehr-content");
+  setTopics(parseTopics(p.get("topic")) ?? DEFAULT_TOPICS);
 }
 
 init();

@@ -3,7 +3,7 @@
 // coded values, slots) plus the archetype's metadata.
 // No DOM here, so it runs in the browser and in Node alike.
 
-import { OPENEHR_TERMS } from "./openehr-terminology.js?v=2026-12-09.21";
+import { OPENEHR_TERMS } from "./openehr-terminology.js?v=2026-12-09.22";
 /** RM structures that add nesting but no clinical meaning: their items are lifted up. */
 const STRUCTURAL = new Set(["ITEM_TREE", "ITEM_LIST", "ITEM_SINGLE", "ITEM_TABLE", "HISTORY"]);
 

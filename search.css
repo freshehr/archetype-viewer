@@ -10,11 +10,11 @@ main { width: 100%; max-width: 980px; margin: 0 auto; padding: 20px; }
 }
 .search-head h1 { font-size: 24px; margin: 4px 0 6px; }
 .search-head p { color: var(--muted); margin: 6px 0; }
-.topic-input { display: inline-flex; align-items: baseline; gap: 1px; }
-.topic-input input {
-  font: inherit; font-family: var(--mono); font-size: .9em; width: 17ch; padding: 1px 4px;
-  border: 1px solid var(--line); border-radius: 4px; background: var(--panel); color: var(--ink);
+.topic-row input {
+  width: 100%; max-width: 520px; font-family: var(--mono); font-size: 14px; padding: 6px 10px;
+  border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink);
 }
+.topic-links { font-size: 13px; }
 .source-status { font-size: 13px; display: flex; flex-wrap: wrap; gap: 6px 16px; }
 .source-status .err { color: #b3261e; }
 .source-status button { font-size: 12px; padding: 1px 8px; }
@@ -32,7 +32,7 @@ main { width: 100%; max-width: 980px; margin: 0 auto; padding: 20px; }
 .host.codeberg { background: var(--qty-c); color: var(--qty-i); }
 .repo-meta { margin-left: auto; font-size: 13px; color: var(--muted); white-space: nowrap; }
 .repo-desc { margin: 4px 0 6px; }
-.repo-desc:empty { display: none; }
+.repo-desc.missing { color: var(--muted); font-style: italic; font-size: 13px; }
 .topics { display: flex; flex-wrap: wrap; gap: 4px; }
 .topics button {
   font-size: 12px; padding: 0 8px; border-radius: 10px; border: 0;
@@ -41,11 +41,27 @@ main { width: 100%; max-width: 980px; margin: 0 auto; padding: 20px; }
 .topics button:hover { outline: 1px solid var(--coded-i); }
 .repo details { margin-top: 8px; }
 .repo summary { cursor: pointer; font-size: 13px; color: var(--accent); }
-.files-list { margin: 6px 0 0; padding: 0; list-style: none; font-size: 13px; max-height: 360px; overflow: auto; }
-.files-list li { display: flex; gap: 8px; padding: 2px 0; border-top: 1px solid var(--faint); }
-.files-list li a { font-family: var(--mono); font-size: 12px; word-break: break-all; }
-.files-list .kind { flex: none; width: 6.5em; color: var(--muted); font-size: 12px; }
-.files-note { font-size: 13px; color: var(--muted); }
+.topics button.searched { background: var(--qty-c); color: var(--qty-i); }
+.files-note { font-size: 13px; color: var(--muted); margin: 6px 0; }
+.f-group { margin: 10px 0 4px; padding-left: 10px; border-left: 3px solid var(--line); }
+.f-group.template { border-left-color: var(--slot-i); }
+.f-group.archetype { border-left-color: var(--coded-i); }
+.f-group h3 { font-size: 14px; margin: 0 0 4px; display: flex; gap: 6px; align-items: baseline; }
+.f-group.template h3 { color: var(--slot-i); }
+.f-group.archetype h3 { color: var(--coded-i); }
+.f-group h3 span { font-weight: 450; font-size: 12px; color: var(--muted); }
+.files-list { margin: 0; padding: 0; list-style: none; max-height: 420px; overflow: auto; }
+.files-list li { padding: 6px 0; border-top: 1px solid var(--faint); }
+.f-head { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+.f-name { font-weight: 600; font-size: 14px; text-decoration: none; }
+.f-name:hover { text-decoration: underline; }
+.f-rm, .f-fmt { font-size: 11px; padding: 0 6px; border-radius: 8px; }
+.f-rm { background: var(--coded-c); color: var(--coded-i); }
+.f-fmt { background: var(--faint); color: var(--muted); }
+.template .f-fmt { background: var(--slot-c); color: var(--slot-i); }
+.f-desc { font-size: 13px; margin: 2px 0; }
+.f-desc.pending, .f-desc.missing { color: var(--muted); font-style: italic; }
+.f-path { font-family: var(--mono); font-size: 11px; color: var(--muted); word-break: break-all; }
 .hint { color: var(--muted); font-size: 13px; }
 .hint code { background: var(--faint); padding: 1px 5px; border-radius: 4px; }
 

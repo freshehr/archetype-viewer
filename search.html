@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>openEHR content search</title>
-<link rel="stylesheet" href="styles.css?v=2026-12-09.21">
-<link rel="stylesheet" href="search.css?v=2026-12-09.21">
-<script type="module" src="search.js?v=2026-12-09.21"></script>
+<link rel="stylesheet" href="styles.css?v=2026-12-09.22">
+<link rel="stylesheet" href="search.css?v=2026-12-09.22">
+<script type="module" src="search.js?v=2026-12-09.22"></script>
 </head>
 <body>
 <header class="bar">
@@ -29,20 +29,18 @@
 <main>
   <section class="search-head">
     <h1>openEHR content repositories</h1>
-    <p>Public repositories tagged with the topic
-      <label class="topic-input"><code>#</code><input id="topic" value="openehr-content" spellcheck="false" aria-label="Topic"></label>
-      on <a href="https://github.com/topics/openehr-content" id="gh-topic-link" target="_blank" rel="noopener">GitHub</a>
-      and <a href="https://codeberg.org/explore/repos?q=openehr-content&amp;topic=1" id="cb-topic-link" target="_blank" rel="noopener">Codeberg</a>.
-      Open a repository to list its archetypes and templates and view them here.
-    </p>
+    <p>Public repositories on GitHub and Codeberg tagged with any of these topics:</p>
+    <p class="topic-row"><input id="topic" value="openehr-content, openehr-knowledge-resources" spellcheck="false" aria-label="Topics, separated by commas"></p>
+    <p class="topic-links" id="topic-links"></p>
+    <p>Open a repository to see its templates and archetypes, with the description of each one's root node, and view them here.</p>
     <p id="source-status" class="source-status"></p>
   </section>
 
   <section id="results" class="results" aria-live="polite"></section>
 
-  <p class="hint">To list your own repository here, add the topic <code>openehr-content</code> to it
+  <p class="hint">To list your own repository here, add the topic <code>openehr-content</code> or <code>openehr-knowledge-resources</code> to it
     (GitHub: the ⚙ next to <i>About</i>; Codeberg: <i>Manage topics</i> on the repository page).
-    Shareable link: <code>search.html?topic=…&amp;q=…</code></p>
+    Shareable link: <code>search.html?topic=a,b&amp;q=…</code></p>
 </main>
 
 <footer>

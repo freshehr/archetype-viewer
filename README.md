@@ -38,21 +38,26 @@ Example:
 
 ## Finding openEHR content repositories
 
-`search.html` lists public repositories tagged with the topic `openehr-content` on
-GitHub and Codeberg. Filter by name, owner, description or topic, limit to one host,
-and sort by last update, stars or name. Opening a repository lists its archetypes and
-templates, each linking to this viewer. Another topic can be searched with
-`search.html?topic=<topic>`; `q`, `host` and `sort` also go in the URL.
+`search.html` lists public repositories on GitHub and Codeberg tagged with the topic
+`openehr-content` or `openehr-knowledge-resources`. Filter by name, owner, description
+or topic, limit to one host, and sort by last update, stars or name; each repository
+links to its README. Opening a repository lists its **templates** and **archetypes**
+separately (archetypes grouped by RM type), each with the name and description of its
+root node and a link to view it here. Other topics can be searched with
+`search.html?topic=<topic>,<topic>`; `q`, `host` and `sort` also go in the URL.
 
-To have a repository listed, add the `openehr-content` topic to it.
+To have a repository listed, add one of those topics to it.
 
 Notes:
 
-- GitHub allows 10 unauthenticated searches a minute; results are cached for 10
-  minutes per tab.
+- GitHub allows 10 unauthenticated searches a minute (one per topic is used); results
+  are cached for 10 minutes per tab.
+- Descriptions are read from each file as its row scrolls into view, in the browser's
+  language when the file has it, otherwise its original language. An `.oet` has no
+  terms of its own, so its purpose is shown instead.
 - Codeberg often throttles its repository search API, and a throttled answer has no
   CORS header, so the browser only sees a failure. The page then shows the last
-  results this browser got (with their age), a link to Codeberg's own topic page,
+  results this browser got (with their age), links to Codeberg's own topic pages,
   and a Retry button.
 
 ## Templates
