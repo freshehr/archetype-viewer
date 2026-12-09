@@ -2,7 +2,7 @@
 // GitHub and Codeberg, and lists the archetypes and templates in each one with a
 // link to view them in the archetype viewer. Runs entirely in the browser.
 
-import { listRepoPaths, viewUrlFor } from "./template.js?v=2026-12-09.6";
+import { listRepoPaths, viewUrlFor } from "./template.js?v=2026-12-09.21";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
