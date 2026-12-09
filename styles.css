@@ -85,9 +85,11 @@ main { flex: 1; width: 100%; max-width: 1100px; margin: 0 auto; padding: 24px 20
 .lead { margin: 10px 0 6px; max-width: 75ch; }
 .about { margin-top: 6px; }
 .about summary { cursor: pointer; color: var(--accent); font-size: 14px; }
-.about dl { display: grid; grid-template-columns: 120px 1fr; gap: 8px 16px; margin: 12px 0 0; font-size: 14px; max-width: 900px; }
-.about dt { color: var(--ink); font-weight: 650; }
+.about dl { display: grid; grid-template-columns: 136px 1fr; column-gap: 0; margin: 12px 0 0; font-size: 14px; max-width: 900px; }
+.about dt { color: var(--ink); font-weight: 650; padding-right: 16px !important; }
 .about dd { margin: 0; }
+.about dt, .about dd { padding: 10px 0; border-top: 1px solid var(--line); }
+.about dt:first-of-type, .about dd:first-of-type { border-top: 0; padding-top: 0; }
 
 .toolbar {
   position: sticky; top: 53px; z-index: 4;
