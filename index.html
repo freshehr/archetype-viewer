@@ -4,8 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>openEHR Project Explorer</title>
-<link rel="stylesheet" href="styles.css?v=2026-12-09.29">
-<script type="module" src="app.js?v=2026-12-09.29"></script>
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="assets/favicon.png" type="image/png" sizes="100x100">
+<link rel="apple-touch-icon" href="assets/favicon.png">
+<link rel="stylesheet" href="styles.css?v=2026-12-09.32">
+<script type="module" src="app.js?v=2026-12-09.32"></script>
 </head>
 <body>
 <header class="bar">
@@ -57,7 +60,7 @@
       </section>
     </div>
 
-    <p class="hint">Shareable links: <code>?url=&lt;file link&gt;&amp;lang=nb&amp;view=mindmap</code> · <code>search.html?q=…&amp;topic=…</code></p>
+    <p class="hint">Shareable links: <code>?url=&lt;file link&gt;&amp;lang=nb&amp;view=mindmap</code> (or <code>view=source</code>) · <code>search.html?q=…&amp;topic=…</code></p>
   </section>
 
   <section id="status" class="status" hidden></section>
@@ -91,6 +94,7 @@
       <div class="tabs" role="tablist">
         <button role="tab" data-view="tree" aria-selected="true">Tree</button>
         <button role="tab" data-view="mindmap" aria-selected="false">Mind map</button>
+        <button role="tab" data-view="source" aria-selected="false">Source</button>
       </div>
       <label class="lang">Language <select id="lang"></select></label>
       <label title="Show technical detail: node paths (tree) and the codes of coded values and terms (tree and mind map)"><input type="checkbox" id="show-paths"> Technical</label>
@@ -103,6 +107,12 @@
         <button id="expand-all" class="ghost">Expand all</button>
         <button id="collapse-all" class="ghost">Collapse</button>
       </span>
+      <span class="src-tools" hidden>
+        <label id="src-file-box" hidden>File <select id="src-file"></select></label>
+        <label><input type="checkbox" id="src-wrap"> Wrap lines</label>
+        <button id="src-copy" class="ghost">Copy</button>
+        <a id="src-open" class="file-btn" target="_blank" rel="noopener" hidden>Open on host</a>
+      </span>
       <span class="mm-tools" hidden>
         <label><input type="checkbox" id="mm-values" checked> Values</label>
         <button id="mm-fit" class="ghost">Fit</button>
@@ -112,6 +122,7 @@
     </div>
 
     <div id="tree" class="tree"></div>
+    <div id="source" class="source" hidden></div>
     <div id="mindmap" class="mindmap" hidden><svg id="mm-svg-el"></svg><div id="mm-tip" class="mm-tip" hidden></div></div>
     <details id="warnings" class="warnings" hidden><summary>Parser notes</summary><ul></ul></details>
   </section>

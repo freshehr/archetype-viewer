@@ -1,7 +1,8 @@
 import * as lib from "./vendor/ehrtslib-0.21.0-parser.min.js";
-import { analyse, resolveSourceUrl, toMindmapData, toMarkdown, splitTerm } from "./model.js?v=2026-12-09.29";
-import { templateKind } from "./template.js?v=2026-12-09.29";
-import { hostIcon } from "./hosts.js?v=2026-12-09.29";
+import { analyse, resolveSourceUrl, toMindmapData, toMarkdown, splitTerm } from "./model.js?v=2026-12-09.32";
+import { templateKind } from "./template.js?v=2026-12-09.32";
+import { hostIcon } from "./hosts.js?v=2026-12-09.32";
+import { highlight, languageOf, HIGHLIGHT_LIMIT } from "./syntax.js?v=2026-12-09.32";
 
 const MARKMAP_URL = "https://cdn.jsdelivr.net/npm/markmap-view@0.18.13/+esm";
 // The full ehrtslib bundle (template flattening, Web Template) is only loaded for templates.
@@ -37,7 +38,7 @@ async function openDocument(text, src, localFiles = []) {
   try {
     if (kind) {
       showStatus("Loading template tools…");
-      const [core, T] = await Promise.all([import(CORE_URL), import("./template.js?v=2026-12-09.29")]);
+      const [core, T] = await Promise.all([import(CORE_URL), import("./template.js?v=2026-12-09.32")]);
       doc = await T.loadTemplate(core, { src, text, localFiles, onProgress: (m) => showStatus(esc(m)) });
     } else {
       doc = archetypeDoc(text);
@@ -47,6 +48,13 @@ async function openDocument(text, src, localFiles = []) {
     return showStatus(`The file could not be read: ${esc(e.message)}`, true);
   }
   state.doc = doc;
+  // The original files, for the Source tab: the template's own first, then the archetypes it used.
+  const name = (src.path ?? "").split("/").pop() || "file";
+  state.sources = doc.files?.some((f) => f.text != null)
+    ? doc.files.filter((f) => f.text != null).map((f) => ({ name: f.name, text: f.text, url: f.url, label: f.source === "root" ? "template" : f.repoLabel }))
+    : [{ name, text, url: src.viewUrl }];
+  state.sourceIndex = 0;
+  state.sourceDirty = true;
   render();
 }
 
@@ -485,15 +493,41 @@ function downloadSvg() {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
+// ---------- Source ----------
+
+/** The original file, highlighted, with a picker when a template brought in other files. */
+function renderSource() {
+  const files = state.sources ?? [];
+  const f = files[state.sourceIndex] ?? files[0];
+  const sel = $("#src-file");
+  sel.innerHTML = files.map((x, i) => `<option value="${i}"${i === state.sourceIndex ? " selected" : ""}>${esc(x.name)}${x.label ? ` (${esc(x.label)})` : ""}</option>`).join("");
+  $("#src-file-box").hidden = files.length < 2;
+  const link = $("#src-open");
+  link.hidden = !f?.url;
+  if (f?.url) link.href = f.url;
+  if (!f) { $("#source").innerHTML = ""; return; }
+  const lang = languageOf(f.name, f.text);
+  const big = f.text.length > HIGHLIGHT_LIMIT;
+  $("#source").innerHTML = (big ? `<p class="muted src-note">This file is large, so it is shown without colours.</p>` : "") +
+    `<pre class="code lang-${lang}"><code>${highlight(f.text, lang)}</code></pre>`;
+  state.sourceDirty = false;
+}
+
 // ---------- View switching & URL ----------
 
+const VIEWS = ["tree", "mindmap", "source"];
+
 function setView(view) {
-  state.view = view === "mindmap" ? "mindmap" : "tree";
+  state.view = VIEWS.includes(view) ? view : "tree";
   for (const b of document.querySelectorAll("[role=tab]")) b.setAttribute("aria-selected", String(b.dataset.view === state.view));
   $("#tree").hidden = state.view !== "tree";
   $("#mindmap").hidden = state.view !== "mindmap";
   $(".tree-tools").hidden = state.view !== "tree";
   $(".mm-tools").hidden = state.view !== "mindmap";
+  $("#source").hidden = state.view !== "source";
+  $(".src-tools").hidden = state.view !== "source";
+  $(".toolbar").classList.toggle("is-source", state.view === "source");
+  if (state.view === "source" && state.sourceDirty) renderSource();
   if (state.view === "mindmap" && (state.mmDirty || !state.mm)) renderMindmap();
   else if (state.view === "mindmap") fitSoon();
   updateLocation();
@@ -600,11 +634,21 @@ $("#mm-copy").addEventListener("click", async (e) => {
   const b = e.currentTarget; const t = b.textContent; b.textContent = "Copied"; setTimeout(() => (b.textContent = t), 1200);
 });
 wireTooltip();
+$("#src-file").addEventListener("change", (e) => { state.sourceIndex = Number(e.target.value); renderSource(); });
+$("#src-wrap").addEventListener("change", (e) => $("#source").classList.toggle("wrap", e.target.checked));
+$("#src-copy").addEventListener("click", async (e) => {
+  const f = state.sources?.[state.sourceIndex];
+  if (!f) return;
+  const b = e.currentTarget;
+  try { await navigator.clipboard.writeText(f.text); b.textContent = "Copied"; }
+  catch { b.textContent = "Copy failed"; }
+  setTimeout(() => (b.textContent = "Copy"), 1200);
+});
 
 // Initial load from the query string.
 const params = new URLSearchParams(location.search);
 state.language = params.get("lang");
-state.view = params.get("view") === "mindmap" ? "mindmap" : "tree";
+state.view = VIEWS.includes(params.get("view")) ? params.get("view") : "tree";
 if (params.get("technical") === "1" || params.get("paths")) { $("#show-paths").checked = true; $("#tree").classList.add("show-paths"); $("#path-style-box").hidden = false; }
 state.pathStyle = params.get("paths") === "wt" ? "wt" : "aql";
 if (params.get("bindings") === "0") { $("#show-bindings").checked = false; $("#result").classList.add("no-bindings"); }

@@ -39,6 +39,9 @@ Example:
   from archetypes (ADL 1.4 and 2), `.oet` templates (through their archetypes),
   `.t.json` templates (their archetypes and the template's own) and `.opt` XML. The
   *Bindings* checkbox hides them (`bindings=0` in the link).
+- **Source:** the original file with line numbers and syntax colours (ADL, JSON and XML).
+  For a template, a picker also shows each archetype it used. *Wrap lines*, *Copy* and
+  *Open on host* sit beside it; `view=source` in the link opens this tab.
 - **Mind map:** the same tree drawn with [Markmap](https://markmap.js.org). Hover a
   node to see its description; each value set (and each slot's allowed archetypes)
   is drawn as one boxed node. It can copy the outline as Markdown (for Markmap,

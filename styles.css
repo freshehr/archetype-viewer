@@ -132,8 +132,8 @@ main { flex: 1; width: 100%; max-width: 1100px; margin: 0 auto; padding: 24px 20
 .tabs button[aria-selected=true] { background: var(--accent); color: var(--accent-ink); }
 .lang select { font: inherit; padding: 3px 6px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); }
 .spacer { flex: 1; }
-.tree-tools, .mm-tools { display: inline-flex; gap: 10px; align-items: center; }
-.tree-tools[hidden], .mm-tools[hidden] { display: none; }
+.tree-tools, .mm-tools, .src-tools { display: inline-flex; gap: 10px; align-items: center; }
+.tree-tools[hidden], .mm-tools[hidden], .src-tools[hidden], .src-tools [hidden] { display: none; }
 .toolbar label { display: inline-flex; gap: 5px; align-items: center; color: var(--muted); }
 .toolbar button { padding: 4px 10px; font-size: 13px; }
 
@@ -324,3 +324,38 @@ a.bind:hover { text-decoration: underline; }
 .host-icon.gitlab { color: #e24329; }
 .host-icon.codeberg { color: #2185d0; }
 #source-link:not([hidden]) { display: inline-flex; align-items: center; gap: 4px; }
+
+/* Source tab: the original file, with line numbers and syntax colours. */
+.source { border: 1px solid var(--line); border-radius: 8px; background: var(--panel); overflow: hidden; }
+.source[hidden] { display: none; }
+.source .src-note { margin: 8px 12px; font-size: 12px; }
+.source pre.code { margin: 0; padding: 10px 0; overflow: auto; max-height: 78vh; font: 12.5px/1.55 var(--mono); tab-size: 4; counter-reset: ln; }
+.source.wrap pre.code code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.source pre.code code { font-size: inherit; }
+.source pre.code .ln { display: block; padding: 0 14px 0 0; }
+.source.wrap pre.code .ln { padding-left: 4.2em; text-indent: -4.2em; }
+.source pre.code .ln::before {
+  counter-increment: ln; content: counter(ln); display: inline-block; width: 3.4em; margin-right: .8em;
+  text-align: right; color: #a3abb5; user-select: none; text-indent: 0;
+}
+.tk-comment { color: #6a7480; font-style: italic; }
+.tk-string { color: #0a7a3e; }
+.tk-keyword { color: #8a3ab9; font-weight: 600; }
+.tk-type { color: #0b5cad; font-weight: 600; }
+.tk-attr { color: #9a4b00; }
+.tk-code { color: #b3127a; }
+.tk-term { color: #b3127a; }
+.tk-id { color: #0b5cad; text-decoration: underline dotted; }
+.tk-number { color: #b35c00; }
+.tk-punct { color: #6a7480; }
+.tk-tag { color: #0b5cad; }
+.tk-meta, .tk-cdata { color: #6a7480; }
+.src-tools a.file-btn { text-decoration: none; font-size: 13px; padding: 4px 10px; }
+@media (prefers-color-scheme: dark) {
+  .tk-comment, .tk-punct, .tk-meta, .tk-cdata { color: #8b95a1; }
+  .tk-string { color: #8fd3a8; } .tk-keyword { color: #d2a8ff; } .tk-type, .tk-tag, .tk-id { color: #79b8ff; }
+  .tk-attr { color: #ffab70; } .tk-code, .tk-term { color: #f692ce; } .tk-number { color: #f8c555; }
+  .source pre.code .ln::before { color: #5f6873; }
+}
+/* Language and Technical don't change the Source view. */
+.toolbar.is-source > .lang, .toolbar.is-source > label:has(#show-paths), .toolbar.is-source > #path-style-box { display: none; }
