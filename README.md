@@ -15,12 +15,6 @@ Example:
 ?url=https://codeberg.org/openEHR-no/archetypes-wip/src/branch/main/definition/archetypes/openEHR-EHR-EVALUATION.adverse_event.v0.adl
 ```
 
-### Bookmarklet
-
-The start page has a **View in archetype viewer** button. Drag it to the bookmarks
-bar; clicking it on an archetype or template file page on GitHub or Codeberg (for
-example after following a link from a forum post) opens that file in the viewer.
-
 ## What it shows
 
 - **Header:** concept name and description, archetype id, lifecycle state, author,

@@ -207,8 +207,3 @@ footer { text-align: center; padding: 16px; font-size: 12px; color: var(--muted)
 .tree.show-paths .ccode { display: inline; }
 .mm-ccode { font-family: var(--mono); font-size: .9em; opacity: .7; }
 
-.bookmarklet { font-size: 14px; }
-.bm-btn {
-  display: inline-block; padding: 2px 10px; border-radius: 99px; text-decoration: none; cursor: grab;
-  background: var(--accent); color: var(--accent-ink); font-weight: 600; white-space: nowrap;
-}
