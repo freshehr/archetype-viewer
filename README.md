@@ -107,9 +107,12 @@ Limits:
 
 Markmap (`markmap-view@0.18.13`) is loaded from jsDelivr when the mind map is first opened.
 
-When you change `app.js`, bump the `?v=` on its `<script>` tag in `index.html`.
-GitHub Pages lets browsers cache files for 10 minutes, and a new page with a stale
-`app.js` can fail to start.
+When you change any of the page's scripts, bump the `?v=` version everywhere it
+appears (the `<script>` and stylesheet tags in `index.html` and the imports in `app.js`,
+`template.js` and `oet.js`), e.g. with
+`grep -rl 'v=OLD' *.html *.js | xargs sed -i '' 's/v=OLD/v=NEW/g'`. GitHub Pages lets
+browsers cache files for 10 minutes, and browsers keep imported modules even on a
+hard reload, so a new page could otherwise run with old scripts.
 
 ## Run locally
 

@@ -47,16 +47,86 @@ export function fmtInterval(iv) {
   return undefined;
 }
 
-/** Text of a primitive constraint (C_STRING, C_INTEGER, C_DURATION, …). */
-function fmtPrimitive(p) {
-  const item = p?.item ?? p;
-  if (!item) return undefined;
-  if (Array.isArray(item.list)) return item.list.map((x) => (typeof x === "object" ? fmtInterval(x) ?? JSON.stringify(x) : x)).join(", ");
-  const pat = v(item._pattern) ?? v(item.pattern);
-  if (pat !== undefined) return String(pat);
-  const range = fmtInterval(item.range ?? item);
-  return range;
+// ---------- Allowed-value groups (wt2xt style) ----------
+// A data type's `details` are labelled groups such as { label: "Valid units", items: [...] },
+// or plain strings for notes ("Other text/coded text allowed").
+
+const group = (label, items) => ({ label, items: items.filter((x) => x !== undefined && x !== null && x !== "") });
+const pushGroup = (dt, label, items) => { const g = group(label, items); if (g.items.length) dt.details.push(g); };
+
+/** One line of text for a detail (mind-map tooltip, Markdown). */
+export const detailText = (d) => (typeof d === "string" ? d : `${d.label}: ${d.items.join("; ")}`);
+
+/** wt2xt-style range: `>= 0 and < 1000`, `>= 0`, `<= 10`; a single value is returned as `= x`. */
+export function ivWords(iv) {
+  if (!iv || typeof iv !== "object") return undefined;
+  const has = (x) => x !== undefined && x !== null;
+  const lo = iv.lower, hi = iv.upper;
+  const loInc = iv.lower_included !== false, hiInc = iv.upper_included !== false;
+  if (has(lo) && has(hi) && lo === hi && loInc && hiInc) return `= ${lo}`;
+  const parts = [];
+  if (has(lo)) parts.push(`${loInc ? ">=" : ">"} ${lo}`);
+  if (has(hi)) parts.push(`${hiInc ? "<=" : "<"} ${hi}`);
+  return parts.length ? parts.join(" and ") : undefined;
 }
+
+/** Web Template validation range in the same words. */
+function wtRangeWords(r) {
+  if (!r) return undefined;
+  const has = (x) => x !== undefined && x !== null;
+  if (has(r.min) && has(r.max) && r.min === r.max && (r.minOp ?? ">=") === ">=" && (r.maxOp ?? "<=") === "<=") return `= ${r.min}`;
+  const parts = [];
+  if (has(r.min)) parts.push(`${r.minOp ?? ">="} ${r.min}`);
+  if (has(r.max)) parts.push(`${r.maxOp ?? "<="} ${r.max}`);
+  return parts.length ? parts.join(" and ") : undefined;
+}
+
+/** `= 2` → `2 decimal places`; a span → `0 to 2 decimal places`. */
+function precisionWords(words) {
+  if (!words) return undefined;
+  const m = /^= (\S+)$/.exec(words);
+  if (m) return `${m[1]} decimal place${m[1] === "1" ? "" : "s"}`;
+  return `decimal places ${words}`;
+}
+
+/** A unit line: `mm[Hg] (>= 0 and < 1000, 0 decimal places)`. */
+function unitLine(units, range, precision) {
+  const extra = [range, precisionWords(precision)].filter(Boolean).join(", ");
+  return `${units}${extra ? ` (${extra})` : ""}`;
+}
+
+const DURATION_DATE = { Y: "years", M: "months", W: "weeks", D: "days" };
+const DURATION_TIME = { H: "hours", M: "minutes", S: "seconds" };
+
+/** ISO 8601 duration pattern (`PYMWDTHMS`, `PWDTH/|>=PT0H|`) → { units, range }. */
+export function durationPattern(pattern) {
+  const [pat, rangePart] = String(pattern).split("/");
+  const m = /^P([YMWD]*)(?:T([HMS]*))?$/i.exec(pat.trim());
+  if (!m) return { units: [], range: undefined, raw: pattern };
+  const units = [...(m[1] ?? "")].map((c) => DURATION_DATE[c.toUpperCase()])
+    .concat([...(m[2] ?? "")].map((c) => DURATION_TIME[c.toUpperCase()]));
+  let range;
+  const r = /\|\s*(.+?)\s*\|/.exec(rangePart ?? "");
+  if (r) {
+    const body = r[1];
+    const span = /^(>)?\s*([^.]+?)\s*\.\.\s*(<)?\s*(.+)$/.exec(body);
+    range = span ? `${span[1] ? ">" : ">="} ${span[2]} and ${span[3] ? "<" : "<="} ${span[4]}` : body.replace(/^(>=|<=|>|<)\s*/, "$1 ");
+  }
+  return { units: units.filter(Boolean), range };
+}
+
+/** Parts of a primitive constraint: list values, pattern, range (in words), assumed value. */
+function primParts(p) {
+  const item = p?.item ?? p;
+  if (!item || typeof item !== "object") return {};
+  const list = Array.isArray(item.list) ? item.list.map((x) => (typeof x === "object" ? ivWords(x) ?? JSON.stringify(x) : String(x))) : undefined;
+  const pattern = v(item._pattern) ?? v(item.pattern);
+  const range = list ? undefined : ivWords(item.range ?? item);
+  const assumed = v(item._assumed_value) ?? v(item.assumed_value);
+  return { list, pattern: pattern === undefined ? undefined : String(pattern), range, assumed };
+}
+
+const cap = (s) => String(s).charAt(0).toUpperCase() + String(s).slice(1).replace(/_/g, " ");
 
 /** Make slot include/exclude regexes readable: archetype ids, `any`. */
 export function cleanSlotPattern(pat) {
@@ -107,28 +177,54 @@ function describeDataType(o, terms) {
       dt.codes.push({ value: v(item._value) ?? v(item.value), code, text: t?.text ?? code, description: t?.description });
     }
   } else if (type === "DV_QUANTITY") {
-    const prop = v(o._property) ?? v(o.property);
-    if (prop) dt.details.push(`property: ${o.property_terminology_id ?? "openehr"}::${prop}`);
-    for (const q of o.list ?? []) {
-      const units = v(q._units) ?? v(q.units);
-      const parts = [units ? `units ${units}` : null];
-      const mag = fmtInterval(q.magnitude);
-      if (mag) parts.push(`range ${mag}`);
-      const prec = fmtInterval(q.precision);
-      if (prec) parts.push(`precision ${prec}`);
-      dt.details.push(parts.filter(Boolean).join(" · "));
-    }
+    const units = (o.list ?? []).map((q) => {
+      const u = v(q._units) ?? v(q.units);
+      return u === undefined ? undefined : unitLine(u, ivWords(q.magnitude), ivWords(q.precision));
+    });
+    pushGroup(dt, "Valid units", units);
   }
 
-  // Generic: primitive constraints on the data type's attributes (magnitude, value, formalism …).
+  // Primitive constraints on the data type's attributes (magnitude, value, formalism …).
   for (const a of o.attributes ?? []) {
     const name = attrName(a);
     if (name === "defining_code" && type === "DV_CODED_TEXT") continue;
+    const main = name === "value" || name === "magnitude";
     for (const c of a.children ?? []) {
-      const t = fmtPrimitive(c);
-      if (t) dt.details.push(`${name}: ${t}`);
-      else if (rmType(c) && !c.item) dt.details.push(`${name}: ${rmType(c)}`);
+      const { list, pattern, range, assumed } = primParts(c);
+      if (type === "DV_DURATION" && main && pattern && /^-?P(\d|T\d)/.test(pattern)) {
+        // A single duration value (e.g. a 24-hour average's width), not a pattern.
+        pushGroup(dt, "Fixed value", [pattern]);
+      } else if (type === "DV_DURATION" && main && pattern) {
+        const d = durationPattern(pattern);
+        if (d.units.length) pushGroup(dt, "Allowed units", d.units.length === 7 ? ["any"] : d.units);
+        else pushGroup(dt, "Pattern", [pattern]);
+        pushGroup(dt, "Range", [d.range]);
+      } else if (pattern) {
+        pushGroup(dt, main ? "Pattern" : `${cap(name)} pattern`, [pattern]);
+      }
+      if (list) pushGroup(dt, main ? "Allowed values" : cap(name), list);
+      if (range) {
+        const fixed = /^= (.*)$/.exec(range);
+        pushGroup(dt, fixed ? (main ? "Fixed value" : `${cap(name)} (fixed)`) : main ? "Range" : `${cap(name)} range`, [fixed ? fixed[1] : range]);
+      }
+      if (assumed !== undefined) pushGroup(dt, main ? "Default value" : `Default ${name.replace(/_/g, " ")}`, [String(assumed)]);
+      if (!list && !pattern && !range && rmType(c) && !c.item) pushGroup(dt, cap(name), [rmType(c)]);
     }
+  }
+
+  // Default (assumed) value of the whole data type, e.g. a coded text or a quantity.
+  const av = o.assumed_value ?? o._assumed_value;
+  if (av && typeof av === "object") {
+    const code = v(av.code_string) ?? v(av._code_string) ?? v(av.defining_code?.code_string);
+    const text = code ? terms.get(code)?.text ?? code : av.magnitude !== undefined ? `${av.magnitude} ${v(av.units) ?? ""}`.trim() : v(av.value) ?? v(av);
+    pushGroup(dt, "Default value", [text === undefined ? undefined : String(text)]);
+  } else if (av !== undefined && av !== null) {
+    pushGroup(dt, "Default value", [String(v(av))]);
+  }
+
+  if (type === "DV_QUANTITY") {
+    const prop = v(o._property) ?? v(o.property);
+    if (prop) pushGroup(dt, "Property", [`${o.property_terminology_id ?? "openehr"}::${prop}`]);
   }
   return dt;
 }
@@ -165,9 +261,9 @@ function collectCodePhrase(cp, dt, terms) {
   const constraintRef = v(cp._constraint) ?? v(cp.constraint);
   if (constraintRef) {
     const t = terms.get(constraintRef) ?? terms.get(`ac${constraintRef}`);
-    dt.details.push(`terminology${termId ? ` ${termId}` : ""}: ${t?.text ?? constraintRef}`);
+    pushGroup(dt, "Terminology", [`${termId ? `${termId}: ` : ""}${t?.text ?? constraintRef}`]);
   } else if (termId) {
-    dt.details.push(`terminology: ${termId}${list.length ? ` [${list.join(", ")}]` : ""}`);
+    pushGroup(dt, "Terminology", [`${termId}${list.length ? ` [${list.join(", ")}]` : ""}`]);
   }
 }
 
@@ -350,6 +446,51 @@ export function prepareAdl(text) {
     });
 }
 
+// ---------- Comments ----------
+// ehrtslib 0.21 drops term comments when it parses ADL (1.4 or 2), so they are read
+// from the term_definitions section of the source text.
+
+/** ADL text → { language: { code: comment } }. */
+export function adlComments(text) {
+  const src = String(text ?? "");
+  const start = src.search(/\bterm_definitions\s*=/);
+  if (start < 0) return {};
+  const rest = src.slice(start);
+  const end = rest.search(/\n\s*(term_bindings|constraint_definitions|constraint_bindings|value_sets|terminology_extracts|annotations|rules|component_terminologies)\b|\n(terminology|ontology|annotations|rules)\b/);
+  const section = end > 0 ? rest.slice(0, end) : rest;
+  const out = {};
+  let lang, code;
+  const re = /\["([^"]+)"\]\s*=\s*<|\bcomment\s*=\s*<"((?:[^"\\]|\\.)*)">/g;
+  for (const m of section.matchAll(re)) {
+    if (m[1] !== undefined) {
+      if (/^(at|id|ac)[\d.]+$/.test(m[1])) code = m[1];
+      else if (/^[a-z]{2,3}(-[A-Za-z0-9]+)?$/.test(m[1])) { lang = m[1]; code = undefined; }
+      continue;
+    }
+    const c = m[2].replace(/\\(["\\])/g, "$1").replace(/\s+/g, " ").trim();
+    if (lang && code && c && c !== "*") (out[lang] ??= {})[code] = c;
+  }
+  return out;
+}
+
+/** The archetype id from the ADL header (`archetype (adl_version=1.4) <id>`). */
+export function adlArchetypeId(text) {
+  return /^\s*(?:archetype|template|template_overlay|operational_template)\b[^\n]*\n\s*([A-Za-z][\w-]*-[\w]+-[\w]+\.[\w-]+\.v[\w.-]*)/m.exec(String(text ?? ""))?.[1];
+}
+
+/** Put comments from the source text back into a plain archetype's term definitions. */
+export function mergeComments(arch, text) {
+  const defs = arch?.ontology?.term_definitions ?? arch?.terminology?.term_definitions;
+  if (!defs) return arch;
+  for (const [lang, bag] of Object.entries(adlComments(text))) {
+    for (const [code, c] of Object.entries(bag)) {
+      const t = defs[lang]?.[code];
+      if (t && !t.comment) t.comment = c;
+    }
+  }
+  return arch;
+}
+
 /** Everything the page needs, from ADL text. `lib` is the ehrtslib parser bundle. */
 export function analyse(lib, adlText, requestedLanguage) {
   adlText = prepareAdl(adlText);
@@ -357,7 +498,7 @@ export function analyse(lib, adlText, requestedLanguage) {
   if (!result?.archetype) {
     return { errors: result?.errors?.length ? result.errors : ["The parser returned no archetype."], warnings: result?.warnings ?? [] };
   }
-  const arch = toPlain(result.archetype);
+  const arch = mergeComments(toPlain(result.archetype), adlText);
   const languages = languagesOf(arch);
   const orig = languages[0];
   const language = languages.includes(requestedLanguage) ? requestedLanguage : orig;
@@ -384,26 +525,16 @@ export function analyse(lib, adlText, requestedLanguage) {
 
 const WT_DATA = /^(DV_|CODE_PHRASE$|PARTY_PROXY$|STRING$)/;
 
-/** Web Template validation range → `0..<1000`, `>=0`. */
-function fmtWtRange(r) {
-  if (!r) return undefined;
-  const has = (x) => x !== undefined && x !== null;
-  if (has(r.min) && has(r.max)) {
-    if (r.min === r.max) return String(r.min);
-    return `${r.minOp === ">" ? ">" : ""}${r.min}..${r.maxOp === "<" ? "<" : ""}${r.max}`;
-  }
-  if (has(r.min)) return `${r.minOp ?? ">="}${r.min}`;
-  if (has(r.max)) return `${r.maxOp ?? "<="}${r.max}`;
-  return undefined;
-}
-
 /**
  * One data type from a Web Template leaf.
  * `ordinalsFor(node)` supplies DV_ORDINAL/DV_SCALE items (value, code, text), which
  * ehrtslib's Web Template leaves unlabelled (ordinal) or empty (scale).
  */
+const WT_DURATION_SUFFIX = { year: "years", month: "months", week: "weeks", day: "days", hour: "hours", minute: "minutes", second: "seconds" };
+
 function wtDataType(n, lang, ordinalsFor) {
   const dt = { type: n.rmType, details: [], codes: [] };
+  const durationUnits = [];
   if (n.rmType === "DV_ORDINAL" || n.rmType === "DV_SCALE") {
     const items = ordinalsFor?.(n);
     if (items?.length) { dt.codes.push(...items); return dt; }
@@ -421,38 +552,46 @@ function wtDataType(n, lang, ordinalsFor) {
           });
         }
       } else if (inp.terminology) {
-        dt.details.push(`terminology: ${inp.terminology.replace(/^terminology:\/\//, "")}`);
+        pushGroup(dt, "Terminology", [inp.terminology.replace(/^terminology:\/\//, "")]);
+      }
+      if (inp.listOpen) dt.details.push("Other text/coded text allowed");
+      if (inp.defaultValue !== undefined) {
+        const hit = list.find((x) => x.value === inp.defaultValue);
+        pushGroup(dt, "Default value", [hit ? hit.localizedLabels?.[lang] ?? hit.label ?? hit.value : String(inp.defaultValue)]);
       }
       continue;
     }
     if (n.rmType === "DV_QUANTITY" && inp.suffix === "unit") {
-      for (const u of list) {
-        const parts = [`units ${u.value}`];
-        const range = fmtWtRange(u.validation?.range);
-        if (range) parts.push(`range ${range}`);
-        const prec = fmtWtRange(u.validation?.precision);
-        if (prec) parts.push(`precision ${prec}`);
-        dt.details.push(parts.join(" · "));
-      }
+      pushGroup(dt, "Valid units", list.map((u) => unitLine(u.value, wtRangeWords(u.validation?.range), wtRangeWords(u.validation?.precision))));
+      if (inp.defaultValue !== undefined) pushGroup(dt, "Default unit", [String(inp.defaultValue)]);
       continue;
     }
     if (n.rmType === "DV_QUANTITY" && inp.suffix === "magnitude") {
       // Ranges are repeated per unit; only show here when there are no units.
-      if (!(n.inputs ?? []).some((i) => i.suffix === "unit" && i.list?.length)) {
-        const range = fmtWtRange(inp.validation?.range);
-        if (range) dt.details.push(`magnitude ${range}`);
-      }
+      if (!(n.inputs ?? []).some((i) => i.suffix === "unit" && i.list?.length)) pushGroup(dt, "Range", [wtRangeWords(inp.validation?.range)]);
+      if (inp.defaultValue !== undefined) pushGroup(dt, "Default value", [String(inp.defaultValue)]);
       continue;
     }
-    const label = inp.suffix ?? "value";
-    const range = fmtWtRange(inp.validation?.range);
-    if (range) dt.details.push(`${label}: ${range}`);
-    if (inp.validation?.pattern) dt.details.push(`${label} pattern: ${inp.validation.pattern}`);
-    if (list.length && inp.type === "TEXT" && !["unit", "terminology"].includes(inp.suffix)) {
-      dt.details.push(`${label}: ${list.map((x) => x.label ?? x.value).join(", ")}`);
+    if (WT_DURATION_SUFFIX[inp.suffix]) {
+      const r = wtRangeWords(inp.validation?.range);
+      durationUnits.push(`${WT_DURATION_SUFFIX[inp.suffix]}${r ? ` (${r})` : ""}`);
+      if (inp.defaultValue !== undefined) pushGroup(dt, `Default ${WT_DURATION_SUFFIX[inp.suffix]}`, [String(inp.defaultValue)]);
+      continue;
     }
-    if (inp.defaultValue !== undefined && inp.suffix !== "unit") dt.details.push(`default ${label}: ${inp.defaultValue}`);
+    const main = !inp.suffix || inp.suffix === "value" || inp.suffix === "magnitude";
+    const range = wtRangeWords(inp.validation?.range);
+    if (range) {
+      const fixed = /^= (.*)$/.exec(range);
+      pushGroup(dt, fixed ? (main ? "Fixed value" : `${cap(inp.suffix)} (fixed)`) : main ? "Range" : `${cap(inp.suffix)} range`, [fixed ? fixed[1] : range]);
+    }
+    if (inp.validation?.pattern) pushGroup(dt, main ? "Pattern" : `${cap(inp.suffix)} pattern`, [inp.validation.pattern]);
+    if (list.length && inp.type === "TEXT" && !["unit", "terminology"].includes(inp.suffix)) {
+      pushGroup(dt, main ? "Allowed values" : cap(inp.suffix), list.map((x) => x.localizedLabels?.[lang] ?? x.label ?? x.value));
+    }
+    if (inp.listOpen && inp.type === "TEXT") dt.details.push("Other text allowed");
+    if (inp.defaultValue !== undefined) pushGroup(dt, main ? "Default value" : `Default ${inp.suffix}`, [String(inp.defaultValue)]);
   }
+  if (durationUnits.length) dt.details.unshift(group("Allowed units", durationUnits));
   return dt;
 }
 
@@ -510,9 +649,11 @@ export function toMindmapData(tree, opts = {}) {
   const { showValues = true, showCodes = false } = opts;
   const codeOf = (c) => String(c.code).replace(/^(openehr|local)::/, "");
   const tip = (n) => {
-    const parts = [n.description, n.renamedFrom ? `Archetype name: ${n.renamedFrom}` : null, n.archetypeId ? n.archetypeId : null,
-      ...(n.dataTypes ?? []).flatMap((d) => d.details.map((x) => `${DT_SHORT(d.type)}: ${x}`))];
-    const text = parts.filter((p) => p && p !== "@ internal @" && p !== n.label).join("\n");
+    const desc = n.description && !/^(\*|@ internal @)$/.test(n.description.trim()) && n.description !== n.label ? n.description : null;
+    const parts = [desc, n.comment ? `Comment: ${n.comment}` : null, n.renamedFrom ? `Archetype name: ${n.renamedFrom}` : null,
+      n.archetypeId ? n.archetypeId : null,
+      ...(n.dataTypes ?? []).flatMap((d) => d.details.map((x) => detailText(x)))];
+    const text = parts.filter(Boolean).join("\n\n");
     return text ? ` data-desc="${esc(text)}"` : "";
   };
   const conv = (n) => {
@@ -528,7 +669,7 @@ export function toMindmapData(tree, opts = {}) {
         if (!d.codes?.length) continue;
         const rows = d.codes.map((c) => {
           const desc = c.description && c.description !== c.text ? ` data-desc="${esc(c.description)}"` : "";
-          return `<div class="mm-code"${desc}>${c.value !== undefined ? `<span class="mm-val">${esc(c.value)}</span>` : ""}${showCodes && c.code ? `<span class="mm-ccode">${esc(codeOf(c))}::</span>` : ""}${esc(c.text)}</div>`;
+          return `<div class="mm-code"${desc}>${c.value !== undefined ? `<span class="mm-val">[${esc(c.value)}]</span>` : ""}${showCodes && c.code ? `<span class="mm-ccode">${esc(codeOf(c))}::</span>` : ""}${esc(c.text)}</div>`;
         }).join("");
         children.push({ content: `<div class="mm-box" data-family="${MM_DT_FAMILY(d.type)}">${rows}</div>`, children: [] });
       }

@@ -1,6 +1,6 @@
 import * as lib from "./vendor/ehrtslib-0.21.0-parser.min.js";
-import { analyse, resolveSourceUrl, toMindmapData, toMarkdown } from "./model.js";
-import { templateKind } from "./template.js";
+import { analyse, resolveSourceUrl, toMindmapData, toMarkdown } from "./model.js?v=2026-12-09.5";
+import { templateKind } from "./template.js?v=2026-12-09.5";
 
 const MARKMAP_URL = "https://cdn.jsdelivr.net/npm/markmap-view@0.18.13/+esm";
 // The full ehrtslib bundle (template flattening, Web Template) is only loaded for templates.
@@ -36,7 +36,7 @@ async function openDocument(text, src, localFiles = []) {
   try {
     if (kind) {
       showStatus("Loading template tools…");
-      const [core, T] = await Promise.all([import(CORE_URL), import("./template.js")]);
+      const [core, T] = await Promise.all([import(CORE_URL), import("./template.js?v=2026-12-09.5")]);
       doc = await T.loadTemplate(core, { src, text, localFiles, onProgress: (m) => showStatus(esc(m)) });
     } else {
       doc = archetypeDoc(text);
@@ -122,6 +122,7 @@ function renderHead(r, doc) {
   else { link.hidden = true; }
   $("#author").textContent = [m.author?.name, m.author?.organisation].filter(Boolean).join(", ");
   $("#concept-desc").textContent = r.tree.description ?? "";
+  $("#concept-comment").innerHTML = r.tree.comment ? commentHtml(r.tree) : "";
 
   const rows = [
     ["Purpose", m.purpose], ["Use", m.use], ["Misuse", m.misuse],
@@ -213,7 +214,7 @@ function renderSection(parent, n, level, isRoot = false) {
       `${n.occurrences ? ` <span class="occ">[${esc(n.occurrences)}]</span>` : ""}${flags(n)}</h${h}></summary>` +
       `<p class="sec-id"><code>${esc(rmOf(n))}: <em>${esc(n.archetypeId)}</em></code>` +
       `${n.renamedFrom ? ` <span class="muted">archetype name: ${esc(n.renamedFrom)}</span>` : ""}</p>` +
-      `${usefulDesc(n) ? `<p class="sec-desc">${esc(usefulDesc(n))}</p>` : ""}` +
+      `${usefulDesc(n) ? `<p class="sec-desc">${esc(usefulDesc(n))}</p>` : ""}${n.comment ? `<div class="sec-desc">${commentHtml(n)}</div>` : ""}` +
       `${n.path ? `<p class="path"><code>${esc(n.path)}</code></p>` : ""}`;
     parent.appendChild(det);
     body = det;
@@ -242,6 +243,17 @@ function renderSection(parent, n, level, isRoot = false) {
   for (const c of n.children ?? []) walk(c, 0);
 }
 
+/** A node comment, marked as such (wt2xt prints it as *comment*: under the description). */
+const commentHtml = (n) => (n.comment ? `<div class="node-comment"><span class="clabel">Comment</span>${esc(n.comment)}</div>` : "");
+
+/** One allowed-values detail: a labelled list ("Valid units:" + items) or a plain note. */
+const detailHtml = (d) =>
+  typeof d === "string"
+    ? `<p class="vnote">${esc(d)}</p>`
+    : d.items.length === 1 && d.items[0].length < 40
+      ? `<p class="vgroup"><span class="vlabel">${esc(d.label)}:</span> ${esc(d.items[0])}</p>`
+      : `<p class="vgroup"><span class="vlabel">${esc(d.label)}:</span></p><ul class="vlist">${d.items.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`;
+
 const indent = (depth) => `style="padding-left:${10 + depth * 16}px"`;
 
 function headerRow(n, depth) {
@@ -254,6 +266,7 @@ function headerRow(n, depth) {
     `${kind ? ` <span class="rm">${esc(kind)}</span>` : ""}` +
     `${n.archetypeId ? ` <span class="arch">${esc(n.archetypeId)}</span>` : ""}${flags(n)}` +
     `${!n.group && usefulDesc(n) ? `<div class="hdesc">${esc(usefulDesc(n))}</div>` : ""}` +
+    `${!n.group && n.comment ? `<div class="hdesc">${commentHtml(n)}</div>` : ""}` +
     `${!n.group && n.path ? `<div class="path"><code>${esc(n.path)}</code></div>` : ""}</td>`;
   return tr;
 }
@@ -275,7 +288,7 @@ function dataRow(n, depth) {
 
   const desc = [];
   if (usefulDesc(n)) desc.push(`<p>${esc(usefulDesc(n))}</p>`);
-  if (n.comment) desc.push(`<p class="comment"><b>Comment:</b> ${esc(n.comment)}</p>`);
+  if (n.comment) desc.push(commentHtml(n));
   if (n.renamedFrom) desc.push(`<p class="muted">Archetype name: ${esc(n.renamedFrom)}</p>`);
   for (const [k, val] of Object.entries(n.annotations ?? {})) {
     desc.push(`<p class="muted">${esc(k)}: ${esc(typeof val === "string" ? val : JSON.stringify(val))}</p>`);
@@ -283,19 +296,20 @@ function dataRow(n, depth) {
 
   const vals = [];
   for (const d of n.dataTypes ?? []) {
+    if (n.dataTypes.length > 1 && (d.codes.length || d.details.length)) vals.push(`<p class="vtype">${esc(dtLabel(d.type))}</p>`);
     if (d.codes.length) {
       vals.push(`<ul class="codes">${d.codes.map((c) => {
         const cd = c.description && c.description !== c.text ? c.description : "";
-        return `<li${cd ? ` title="${esc(cd)}"` : ""}>${c.value !== undefined ? `<b>${esc(c.value)}</b> ` : ""}` +
+        return `<li${cd ? ` title="${esc(cd)}"` : ""}>${c.value !== undefined ? `<span class="ord">[${esc(c.value)}]</span> ` : ""}` +
           `${c.code ? `<span class="ccode">${esc(codeOf(c))}::</span>` : ""}${esc(c.text)}</li>`;
       }).join("")}</ul>`);
     }
-    if (d.details.length) vals.push(`<p class="constraint">${(n.dataTypes.length > 1 ? `<span class="k">${esc(dtLabel(d.type))}</span> ` : "")}${d.details.map(esc).join("<br>")}</p>`);
+    if (d.details.length) vals.push(d.details.map(detailHtml).join(""));
   }
   if (n.slot) {
     const inc = n.slot.includes.length ? n.slot.includes : ["any"];
-    vals.push(`<p class="constraint"><span class="k">allows</span><br>${inc.map((i) => `<code>${esc(i)}</code>`).join("<br>")}</p>`);
-    if (n.slot.excludes.length) vals.push(`<p class="constraint"><span class="k">excludes</span><br>${n.slot.excludes.map((i) => `<code>${esc(i)}</code>`).join("<br>")}</p>`);
+    vals.push(`<p class="vgroup"><span class="vlabel">Allowed archetypes:</span></p><ul class="vlist slots">${inc.map((i) => `<li><code>${esc(i)}</code></li>`).join("")}</ul>`);
+    if (n.slot.excludes.length) vals.push(`<p class="vgroup"><span class="vlabel">Excluded archetypes:</span></p><ul class="vlist slots">${n.slot.excludes.map((i) => `<li><code>${esc(i)}</code></li>`).join("")}</ul>`);
   }
 
   tr.innerHTML = `<td class="c-item" ${indent(depth)}>${item}</td><td class="c-desc">${desc.join("")}</td><td class="c-vals">${vals.join("")}</td>`;

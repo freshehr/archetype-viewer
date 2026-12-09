@@ -4,7 +4,7 @@
 // ehrtslib v0.21's OET compiler can't fill slots without node ids (such as
 // COMPOSITION.content), so this works on the view trees instead.
 
-import { prepareAdl, toPlain, TermLookup, buildViewTree, languagesOf, v } from "./model.js";
+import { prepareAdl, toPlain, TermLookup, buildViewTree, languagesOf, mergeComments, v } from "./model.js?v=2026-12-09.5";
 
 const FILLER_TAGS = new Set(["Content", "Items", "Item", "Context", "Activity", "Description"]);
 
@@ -125,8 +125,8 @@ function restrictValues(node, rule) {
     // Text constraints: list the allowed / excluded strings.
     const dt = node.dataTypes?.[0];
     if (dt) {
-      if (inc.length) dt.details.push(`values: ${inc.join(", ")}`);
-      if (exc.length) dt.details.push(`excluded: ${exc.join(", ")}`);
+      if (inc.length) dt.details.push({ label: "Allowed values", items: [...inc] });
+      if (exc.length) dt.details.push({ label: "Excluded values", items: [...exc] });
     }
   }
 }
@@ -143,7 +143,7 @@ export function buildOetView(lib, oet, archetypeText, language) {
       const text = archetypeText(id);
       let arch = null;
       if (text) {
-        try { arch = toPlain(lib.parser.parseAdl(prepareAdl(text)).archetype); }
+        try { arch = mergeComments(toPlain(lib.parser.parseAdl(prepareAdl(text)).archetype), text); }
         catch (e) { warnings.push(`${id}: ${String(e.message).slice(0, 200)}`); }
       }
       parsed.set(id, arch);

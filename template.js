@@ -4,8 +4,8 @@
 // same repository (and, failing that, from the openEHR CKM mirror) and the
 // whole set is flattened in the browser with ehrtslib.
 
-import { prepareAdl, toPlain, v, buildMeta, fromWebTemplate, resolveSourceUrl } from "./model.js";
-import { parseOet, buildOetView, oetMeta } from "./oet.js";
+import { prepareAdl, toPlain, v, buildMeta, fromWebTemplate, resolveSourceUrl, adlComments, adlArchetypeId } from "./model.js?v=2026-12-09.5";
+import { parseOet, buildOetView, oetMeta } from "./oet.js?v=2026-12-09.5";
 
 /** Where archetypes not found in the template's own repository are looked up. */
 export const FALLBACK_REPOS = [
@@ -289,6 +289,99 @@ function ordinalIndex(plainOpt) {
   return byPath;
 }
 
+/** Every node path in the OPT → the archetype whose terms it uses (for comments). */
+function nodeScopes(plainOpt) {
+  const byPath = new Map();
+  const walk = (o, path, scope) => {
+    if (!o || typeof o !== "object") return;
+    scope = v(o.term_archetype_scope) ?? v(o._term_archetype_scope) ?? v(o.archetype_ref) ?? v(o._archetype_ref) ?? scope;
+    if (!byPath.has(path)) byPath.set(path, scope);
+    for (const a of o.attributes ?? []) {
+      const name = v(a._rm_attribute_name);
+      for (const c of a.children ?? []) {
+        const id = v(c.archetype_ref) ?? v(c._archetype_ref) ?? v(c._node_id);
+        walk(c, `${path}/${name}${id ? `[${id}]` : ""}`, scope);
+      }
+    }
+  };
+  const d = plainOpt.definition;
+  const rootScope = v(d?.archetype_ref) ?? v(d?._archetype_ref) ?? v(plainOpt.parent_archetype_id?.value) ?? v(plainOpt.parent_archetype_id) ??
+    (/^openEHR-/.test(String(v(d?._node_id) ?? "")) ? v(d?._node_id) : undefined);
+  walk(d, "", rootScope);
+  return byPath;
+}
+
+const xmlDecode = (t) => String(t).replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
+
+/**
+ * Node comments by archetype: scope → language → code → comment.
+ * ehrtslib keeps no comments in a parsed OPT or a flattened template, so they are read
+ * from the OPT XML itself, or from the archetype files a .t.json was built from.
+ */
+function commentIndex(lib, kind, files, text) {
+  const idx = new Map();
+  // Archetype ids may carry a full version (…v0.0.0) on one side and not the other.
+  const key = (id) => String(id ?? "").replace(/(\.v\d+)(\.\d+)+$/, "$1");
+  const put = (scope, lang, code, c) => {
+    scope = key(scope);
+    const t = String(c ?? "").replace(/\s+/g, " ").trim();
+    if (!scope || !code || !t || t === "*") return;
+    if (!idx.has(scope)) idx.set(scope, {});
+    ((idx.get(scope)[lang] ??= {}))[code] = t;
+  };
+  if (kind === "opt") {
+    const lang = /<language>[\s\S]*?<code_string>([^<]+)<\/code_string>/.exec(text)?.[1]?.trim() ?? "en";
+    // In an OPT each archetype root lists its archetype_id, then its term_definitions.
+    const re = /<archetype_id>\s*<value>([^<]+)<\/value>|<term_definitions code="([^"]+)">([\s\S]*?)<\/term_definitions>/g;
+    let scope;
+    for (const m of String(text).matchAll(re)) {
+      if (m[1]) { scope = m[1].trim(); continue; }
+      const c = /<items id="comment">([\s\S]*?)<\/items>/.exec(m[3])?.[1];
+      if (c) put(scope, lang, m[2], xmlDecode(c));
+    }
+  } else {
+    for (const f of files) {
+      if (!/\.adls?$/i.test(f.path)) continue;
+      const id = adlArchetypeId(f.text) ?? /([^/]+)\.adls?$/i.exec(f.path)?.[1];
+      for (const [lang, bag] of Object.entries(adlComments(f.text))) {
+        for (const [code, c] of Object.entries(bag)) put(id, lang, code, c);
+      }
+    }
+  }
+  // Template and overlay ids → the archetype each one specialises (from the .t.json).
+  const aliases = new Map();
+  if (kind === "t.json") {
+    const walk = (o) => {
+      if (!o || typeof o !== "object") return;
+      const own = o.archetypeId?.value ?? (typeof o.archetypeId === "string" ? o.archetypeId : undefined);
+      if (own && typeof o.parentArchetypeId === "string") aliases.set(key(own), o.parentArchetypeId);
+      for (const x of Array.isArray(o) ? o : Object.values(o)) walk(x);
+    };
+    try { walk(JSON.parse(text)); } catch { /* not JSON */ }
+  }
+  return (scope, code, lang) => {
+    // Archetype Designer overlays have their own ids (…t_visual_acuity…): use the archetype they specialise.
+    let id = key(scope);
+    for (let i = 0; i < 5 && !idx.has(id) && aliases.has(id); i++) id = key(aliases.get(id));
+    const bags = idx.get(id);
+    if (!bags) return undefined;
+    return bags[lang]?.[code] ?? Object.values(bags).map((b) => b[code]).find(Boolean);
+  };
+}
+
+/** Fill node comments (the Web Template has none). */
+function addComments(tree, scopes, commentFor, lang) {
+  const walk = (n) => {
+    const path = normPath(n.path ?? "");
+    const isRoot = /^openEHR-/.test(n.nodeId ?? "");
+    const scope = isRoot ? n.nodeId : scopes.get(path === "/" ? "" : path);
+    const code = isRoot ? "at0000" : /^at[\d.]+$/.test(n.nodeId ?? "") ? n.nodeId : undefined;
+    if (scope && code && !n.comment) n.comment = commentFor(scope, code, lang);
+    (n.children ?? []).forEach(walk);
+  };
+  walk(tree);
+}
+
 function termLookup(plainOpt) {
   const scoped = plainOpt.archetype_term_definitions ?? {};
   const flat = plainOpt.ontology?.term_definitions ?? {};
@@ -367,6 +460,8 @@ export async function loadTemplate(lib, { src, text, localFiles = [], onProgress
   const languages = templateLanguages(plainOpt);
   const ordinals = ordinalIndex(plainOpt);
   const terms = termLookup(plainOpt);
+  const scopes = nodeScopes(plainOpt);
+  const commentFor = commentIndex(lib, kind, collected.files, text);
   const wtCache = new Map();
 
   return {
@@ -390,6 +485,7 @@ export async function loadTemplate(lib, { src, text, localFiles = [], onProgress
         });
       };
       const tree = fromWebTemplate(wt, { language: lang, showContext, ordinalsFor });
+      addComments(tree, scopes, commentFor, lang);
       const meta = buildMeta(plainOpt, lang);
       meta.archetypeId = wt.templateId ?? v(plainOpt.template_id) ?? meta.archetypeId;
       meta.kind = kind;

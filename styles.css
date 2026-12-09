@@ -221,3 +221,22 @@ footer { text-align: center; padding: 16px; font-size: 12px; color: var(--muted)
 
 .tree .flag, .tree .rm, .tree .arch { margin-left: 6px; }
 .tree .types .flag, .tree .types .rm, .tree .types .arch { margin-left: 0; }
+
+/* Allowed values (wt2xt style) and comments */
+.tree .vgroup { margin: 0 0 2px; font-size: 13.5px; }
+.tree .vlabel { color: var(--muted); font-weight: 600; font-size: 12.5px; }
+.tree ul.vlist { margin: 0 0 6px; padding-left: 18px; font-size: 13.5px; }
+.tree ul.vlist li { padding: 1px 0; }
+.tree ul.vlist.slots code { background: var(--slot-c); color: var(--slot-i); padding: 0 5px; border-radius: 4px; }
+.tree .vnote { font-style: italic; color: var(--muted); font-size: 13px; }
+.tree .vtype { margin: 4px 0 2px; font-size: 12px; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); }
+.tree .ord { font-family: var(--mono); font-size: 12.5px; color: var(--muted); }
+.node-comment {
+  margin-top: 6px; padding: 4px 8px; border-left: 3px solid var(--time-i); background: var(--time-c);
+  border-radius: 0 4px 4px 0; font-size: 13px;
+}
+.node-comment .clabel { display: block; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--time-i); }
+.tree.no-desc .node-comment { display: none; }
+.mm-val { font-family: var(--mono); font-weight: 500; opacity: .7; }
+.lead-comment { max-width: 75ch; margin: 0 0 6px; }
+.lead-comment:empty { display: none; }
