@@ -297,3 +297,30 @@ ul.codes.clipped li.more { display: list-item; }
 
 /* On the start page the two option cards carry the inputs; the header keeps only the brand and nav. */
 body:has(#empty:not([hidden])) .bar .load { display: none; }
+
+/* Term bindings (SNOMED CT, LOINC …): chips under a node's name, or after a coded value. */
+.bindings { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 2px; }
+.bindings.inline { display: inline-flex; margin: 0 0 0 6px; vertical-align: baseline; }
+.bind {
+  font-family: var(--mono); font-size: 11px; line-height: 1.6; padding: 0 6px; border-radius: 4px;
+  background: var(--qty-c); color: var(--qty-i); text-decoration: none; white-space: nowrap;
+}
+a.bind:hover { text-decoration: underline; }
+#root-bindings .bindings { margin: 6px 0 0; }
+.no-bindings .bindings, .no-bindings .vbind { display: none; }
+/* A coded value's bindings stay folded behind a small marker until it is clicked. */
+.vbind { margin-left: 6px; white-space: nowrap; }
+.vbind-btn {
+  font: 600 10px/1.5 var(--mono); padding: 0 5px; border-radius: 4px; cursor: pointer;
+  background: transparent; color: var(--qty-i); border: 1px solid var(--qty-i); opacity: .75; vertical-align: 1px;
+}
+.vbind-btn:hover, .vbind.open .vbind-btn { opacity: 1; background: var(--qty-c); }
+.vbind .vbind-list { display: none; }
+.vbind.open .vbind-list { display: inline-flex; margin-left: 4px; }
+#bind-toggle:has(input:disabled) { opacity: .5; }
+
+/* Code host icons, in brand colours (GitHub follows the text colour). */
+.host-icon { flex: none; vertical-align: -3px; }
+.host-icon.gitlab { color: #e24329; }
+.host-icon.codeberg { color: #2185d0; }
+#source-link:not([hidden]) { display: inline-flex; align-items: center; gap: 4px; }

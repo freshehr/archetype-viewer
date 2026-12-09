@@ -32,6 +32,13 @@ Example:
   node's path (AQL, or the web template/FLAT path such as
   `blood_pressure/any_event:0/systolic`: choose under *Paths*) and puts the code before each coded value (`at0004::Normal`), in the
   mind map too.
+- **Term bindings:** SNOMED CT, LOINC and other bindings show as linked codes in the
+  *Data item* column under the node they bind (the root archetype's under its id in
+  the header). A coded value's bindings sit after it in *Allowed values*, folded behind a
+  small marker (`SCT` for SNOMED CT) that shows the codes when clicked. They are read
+  from archetypes (ADL 1.4 and 2), `.oet` templates (through their archetypes),
+  `.t.json` templates (their archetypes and the template's own) and `.opt` XML. The
+  *Bindings* checkbox hides them (`bindings=0` in the link).
 - **Mind map:** the same tree drawn with [Markmap](https://markmap.js.org). Hover a
   node to see its description; each value set (and each slot's allowed archetypes)
   is drawn as one boxed node. It can copy the outline as Markdown (for Markmap,

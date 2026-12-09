@@ -3,7 +3,7 @@
 // coded values, slots) plus the archetype's metadata.
 // No DOM here, so it runs in the browser and in Node alike.
 
-import { OPENEHR_TERMS } from "./openehr-terminology.js?v=2026-12-09.26";
+import { OPENEHR_TERMS } from "./openehr-terminology.js?v=2026-12-09.29";
 /** RM structures that add nesting but no clinical meaning: their items are lifted up. */
 const STRUCTURAL = new Set(["ITEM_TREE", "ITEM_LIST", "ITEM_SINGLE", "ITEM_TABLE", "HISTORY"]);
 
@@ -144,11 +144,87 @@ export function cleanSlotPattern(pat) {
     .filter(Boolean);
 }
 
+// ---------- Term bindings ----------
+
+/** Where a bound code can be looked up, by terminology. */
+const BINDING_URL = {
+  "SNOMED-CT": (c) => `http://snomed.info/id/${encodeURIComponent(c)}`,
+  LOINC: (c) => `https://loinc.org/${encodeURIComponent(c)}/`,
+};
+
+/**
+ * One binding, from its terminology key and value: `SNOMED-CT(2003)::364090009` (ADL 1.4),
+ * a URI (`http://snomed.info/id/364090009`, ADL 2), or a CODE_PHRASE object.
+ * Returns { terminology, code, label, title, url }.
+ */
+export function parseBinding(terminologyKey, value) {
+  let term, code, uri;
+  if (value && typeof value === "object") {
+    term = v(value.terminology_id?.value) ?? v(value.terminology_id) ?? v(value._terminology_id);
+    code = v(value.code_string) ?? v(value._code_string);
+    uri = v(value.value);
+  } else {
+    const s = String(value ?? "").trim().replace(/^\[|\]$/g, "");
+    const m = /^([^:\s]+?)::(.+)$/.exec(s);
+    if (m) [, term, code] = m;
+    else uri = s;
+  }
+  if (uri && !code) {
+    const m = /^https?:\/\/(snomed\.info\/id|loinc\.org|openehr\.org\/id)\/([^/?#]+)/i.exec(uri);
+    if (m) {
+      term = { "snomed.info/id": "SNOMED-CT", "loinc.org": "LOINC", "openehr.org/id": "openehr" }[m[1].toLowerCase()];
+      code = decodeURIComponent(m[2]);
+    }
+  }
+  term = String(term ?? terminologyKey ?? "").trim();
+  // "SNOMED-CT(2003)" → "SNOMED-CT"; the version stays in the tooltip.
+  const base = term.replace(/\(.*\)$/, "").replace(/^SNOMED[-_ ]?CT$/i, "SNOMED-CT");
+  if (!code) return { terminology: base, label: uri || base, title: uri || base, url: /^https?:/i.test(uri ?? "") ? uri : undefined };
+  const rubric = base === "openehr" ? OPENEHR_CODES[code] : undefined;
+  return {
+    terminology: base,
+    code,
+    label: `${base}::${code}${rubric ? ` ${rubric}` : ""}`,
+    title: [`${term}::${code}`, uri].filter(Boolean).join(" · "),
+    url: /^https?:/i.test(uri ?? "") ? uri : BINDING_URL[base]?.(code),
+  };
+}
+
+/** An ontology's (or terminology's) `term_bindings` as code-or-path → bindings. */
+export function bindingIndex(ontology) {
+  const out = new Map();
+  for (const [termKey, bag] of Object.entries(ontology?.term_bindings ?? {})) {
+    const items = bag?.items ?? bag;
+    if (!items || typeof items !== "object") continue;
+    for (const [key, value] of Object.entries(items)) {
+      const k = key.replace(/\/$/, "") || "/";
+      for (const one of Array.isArray(value) ? value : [value]) {
+        const b = parseBinding(termKey, one);
+        if (b.label) out.set(k, mergeBindings(out.get(k), [b]));
+      }
+    }
+  }
+  return out;
+}
+
+/** Two binding lists joined without repeats; undefined when both are empty. */
+export function mergeBindings(a, b) {
+  const all = [...(a ?? []), ...(b ?? [])];
+  const seen = new Set();
+  const out = all.filter((x) => !seen.has(x.label) && seen.add(x.label));
+  return out.length ? out : undefined;
+}
+
 export class TermLookup {
   constructor(ontology, language, fallbackLanguage) {
     this.defs = ontology?.term_definitions ?? {};
     this.language = language;
     this.fallback = fallbackLanguage;
+    this.bindingIndex = bindingIndex(ontology);
+  }
+  /** Term bindings of a node or value: by its code, and by its path (ADL 1.4 can bind either). */
+  bindings(code, path) {
+    return mergeBindings(this.bindingIndex.get(code), path ? this.bindingIndex.get(path) : undefined);
   }
   get(code) {
     if (!code) return undefined;
@@ -230,6 +306,10 @@ function describeDataType(o, terms) {
     const prop = v(o._property) ?? v(o.property);
     if (prop) pushGroup(dt, "Property", [openehrTerm(prop, v(o.property_terminology_id) ?? "openehr")]);
   }
+  // Bindings of local value codes (at0004 → SNOMED-CT::…).
+  for (const c of dt.codes) {
+    if (c.code && !/::/.test(String(c.code))) c.bindings = terms.bindings?.(String(c.code));
+  }
   return dt;
 }
 
@@ -302,6 +382,7 @@ function makeNode(o, path, terms) {
     nodeId: id,
     path: path || "/",
     occurrences: fmtOccurrences(o.occurrences),
+    bindings: terms.bindings?.(id, path || "/"),
     dataTypes: [],
     children: [],
   };

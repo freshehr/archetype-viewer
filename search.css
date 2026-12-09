@@ -27,10 +27,9 @@ main { width: 100%; max-width: 980px; margin: 0 auto; padding: 20px; }
 .repo-top { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
 .repo-name { font-weight: 650; font-size: 16px; text-decoration: none; }
 .repo-name .owner { font-weight: 450; color: var(--muted); }
-.host { font-size: 11px; padding: 1px 7px; border-radius: 10px; text-transform: uppercase; letter-spacing: .03em; }
-.host.github { background: var(--text-c); color: var(--text-i); }
-.host.codeberg { background: var(--qty-c); color: var(--qty-i); }
-.host.gitlab { background: var(--time-c); color: var(--time-i); }
+.host { display: inline-flex; align-items: center; }
+#source-status span:not(.err), .topic-host { display: inline-flex; align-items: center; gap: 4px; }
+.topic-host + .topic-host { margin-left: 14px; }
 .repo-meta { margin-left: auto; font-size: 13px; color: var(--muted); white-space: nowrap; }
 .repo-desc { margin: 4px 0 6px; }
 .repo-desc.missing { color: var(--muted); font-style: italic; font-size: 13px; }

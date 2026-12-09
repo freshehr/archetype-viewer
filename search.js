@@ -3,8 +3,9 @@
 // lists the templates and archetypes in each one, with the root node's
 // description and a link to view them in the viewer. Runs in the browser.
 
-import { listRepoPaths, viewUrlFor, resolveSourceUrl } from "./template.js?v=2026-12-09.26";
-import { summarise, fileGroup, fileFormat, rmTypeOf } from "./summary.js?v=2026-12-09.26";
+import { listRepoPaths, viewUrlFor, resolveSourceUrl } from "./template.js?v=2026-12-09.29";
+import { summarise, fileGroup, fileFormat, rmTypeOf } from "./summary.js?v=2026-12-09.29";
+import { HOST_LABEL, hostIcon } from "./hosts.js?v=2026-12-09.29";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -12,7 +13,6 @@ const CACHE_MS = 10 * 60 * 1000;
 const TOPIC_RE = /^[a-z0-9][a-z0-9-]{0,49}$/;
 const DEFAULT_TOPICS = ["openehr-content", "openehr-knowledge-resources"];
 const HOSTS = ["github", "gitlab", "codeberg"];
-const HOST_LABEL = { github: "GitHub", gitlab: "GitLab", codeberg: "Codeberg" };
 // Descriptions are shown in the browser's language when a file has it.
 const LANG = (navigator.language || "en").split("-")[0].toLowerCase();
 
@@ -172,18 +172,18 @@ function renderStatus() {
     const s = state.status[h];
     const n = state.repos[h].length;
     const count = `${n} ${n === 1 ? "repository" : "repositories"}`;
-    if (s === "loading") return `<span>${HOST_LABEL[h]}: searching…</span>`;
-    if (s === "ok") return `<span>${HOST_LABEL[h]}: ${count}</span>`;
+    if (s === "loading") return `<span>${hostIcon(h)} searching…</span>`;
+    if (s === "ok") return `<span>${hostIcon(h)} ${count}</span>`;
     if (!s) return "";
     const shown = state.stale[h] ? ` Showing the ${count} found ${esc(relTime(new Date(state.stale[h]).toISOString()))}.`
       : n ? ` Showing ${count} from the topics that answered.` : "";
-    return `<span class="err">${HOST_LABEL[h]}: ${esc(s)}${shown} <button class="ghost" data-retry="${h}">Retry</button></span>`;
+    return `<span class="err">${hostIcon(h)} ${esc(s)}${shown} <button class="ghost" data-retry="${h}">Retry</button></span>`;
   }).join("");
 }
 
 function renderTopicLinks() {
-  $("topic-links").innerHTML = HOSTS.map((h) => `${HOST_LABEL[h]}: ${state.topics.map((t) =>
-    `<a href="${esc(topicLink(h, t))}" target="_blank" rel="noopener">#${esc(t)}</a>`).join(", ")}`).join(" · ");
+  $("topic-links").innerHTML = HOSTS.map((h) => `<span class="topic-host">${hostIcon(h)} <span>${state.topics.map((t) =>
+    `<a href="${esc(topicLink(h, t))}" target="_blank" rel="noopener">#${esc(t)}</a>`).join(", ")}</span></span>`).join("");
 }
 
 function relTime(iso) {
@@ -223,7 +223,7 @@ function render() {
   $("results").innerHTML = list.map((r) => `<article class="repo" data-id="${esc(repoId(r))}">
       <div class="repo-top">
         <a class="repo-name" href="${esc(r.url)}" target="_blank" rel="noopener"><span class="owner">${esc(r.owner)} /</span> ${esc(r.repo)}</a>
-        <span class="host ${r.host}">${HOST_LABEL[r.host]}</span>
+        <span class="host">${hostIcon(r.host, 18)}</span>
         ${r.archived ? `<span class="chip">archived</span>` : ""}
         <span class="repo-meta"><a href="${esc(r.readme ?? `${r.url}#readme`)}" target="_blank" rel="noopener">README</a> · ★ ${r.stars} · updated ${esc(relTime(r.updated))}</span>
       </div>

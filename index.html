@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>openEHR Project Explorer</title>
-<link rel="stylesheet" href="styles.css?v=2026-12-09.26">
-<script type="module" src="app.js?v=2026-12-09.26"></script>
+<link rel="stylesheet" href="styles.css?v=2026-12-09.29">
+<script type="module" src="app.js?v=2026-12-09.29"></script>
 </head>
 <body>
 <header class="bar">
@@ -74,6 +74,7 @@
         <a id="source-link" target="_blank" rel="noopener">source</a>
         <span id="author"></span>
       </div>
+      <div id="root-bindings"></div>
       <p id="concept-desc" class="lead"></p>
       <div id="concept-comment" class="lead-comment"></div>
       <details id="about" class="about">
@@ -97,6 +98,7 @@
       <span class="spacer"></span>
       <span class="tree-tools">
         <label><input type="checkbox" id="show-desc" checked> Descriptions</label>
+        <label id="bind-toggle"><input type="checkbox" id="show-bindings" checked> Bindings</label>
         <label id="ctx-toggle" hidden title="RM fields such as time, language, subject"><input type="checkbox" id="show-ctx"> RM fields</label>
         <button id="expand-all" class="ghost">Expand all</button>
         <button id="collapse-all" class="ghost">Collapse</button>

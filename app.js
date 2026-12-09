@@ -1,6 +1,7 @@
 import * as lib from "./vendor/ehrtslib-0.21.0-parser.min.js";
-import { analyse, resolveSourceUrl, toMindmapData, toMarkdown, splitTerm } from "./model.js?v=2026-12-09.26";
-import { templateKind } from "./template.js?v=2026-12-09.26";
+import { analyse, resolveSourceUrl, toMindmapData, toMarkdown, splitTerm } from "./model.js?v=2026-12-09.29";
+import { templateKind } from "./template.js?v=2026-12-09.29";
+import { hostIcon } from "./hosts.js?v=2026-12-09.29";
 
 const MARKMAP_URL = "https://cdn.jsdelivr.net/npm/markmap-view@0.18.13/+esm";
 // The full ehrtslib bundle (template flattening, Web Template) is only loaded for templates.
@@ -36,7 +37,7 @@ async function openDocument(text, src, localFiles = []) {
   try {
     if (kind) {
       showStatus("Loading template tools…");
-      const [core, T] = await Promise.all([import(CORE_URL), import("./template.js?v=2026-12-09.26")]);
+      const [core, T] = await Promise.all([import(CORE_URL), import("./template.js?v=2026-12-09.29")]);
       doc = await T.loadTemplate(core, { src, text, localFiles, onProgress: (m) => showStatus(esc(m)) });
     } else {
       doc = archetypeDoc(text);
@@ -103,6 +104,9 @@ function render() {
   $("#ctx-toggle").hidden = !(doc.kind === "t.json" || doc.kind === "opt");
   renderHead(r, doc);
   renderTree(r.tree);
+  const nBind = countBindings(r.tree);
+  $("#show-bindings").disabled = !nBind;
+  $("#bind-toggle").title = nBind ? `Show the ${nBind} term binding${nBind === 1 ? "" : "s"} (SNOMED CT, LOINC …) in this ${doc.kind === "archetype" ? "archetype" : "template"}` : "No term bindings in this file";
   renderFiles(doc);
   renderWarnings([...(doc.warnings ?? []), ...(r.errors ?? []), ...(r.warnings ?? [])]);
   state.mmDirty = true;
@@ -122,9 +126,10 @@ function renderHead(r, doc) {
   lc.hidden = !m.lifecycle;
   lc.dataset.state = (m.lifecycle ?? "").toLowerCase();
   const link = $("#source-link");
-  if (state.source?.viewUrl) { link.href = state.source.viewUrl; link.hidden = false; link.textContent = sourceLabel(state.source); }
+  if (state.source?.viewUrl) { link.href = state.source.viewUrl; link.hidden = false; link.innerHTML = sourceLabel(state.source); }
   else { link.hidden = true; }
   $("#author").textContent = [m.author?.name, m.author?.organisation].filter(Boolean).join(", ");
+  $("#root-bindings").innerHTML = bindingsHtml(r.tree.bindings);
   $("#concept-desc").textContent = r.tree.description ?? "";
   $("#concept-comment").innerHTML = (r.tree.comment ? commentHtml(r.tree) : "") +
     (r.tree.annotations && Object.keys(r.tree.annotations).length ? `<div class="tree">${annotationsHtml(r.tree.annotations)}</div>` : "");
@@ -146,8 +151,7 @@ function renderHead(r, doc) {
 }
 
 function sourceLabel(s) {
-  const hosts = { github: "GitHub", gitlab: "GitLab", codeberg: "Codeberg" };
-  if (s.host && s.owner) return `${hosts[s.host] ?? s.host} · ${s.owner}/${s.repo}@${s.ref}`;
+  if (s.host && s.owner) return `${hostIcon(s.host, 14)} ${esc(`${s.owner}/${s.repo}@${s.ref}`)}`;
   return "source";
 }
 
@@ -220,6 +224,7 @@ function renderSection(parent, n, level, isRoot = false) {
       `${n.occurrences ? ` <span class="occ">[${esc(n.occurrences)}]</span>` : ""}${flags(n)}</h${h}></summary>` +
       `<p class="sec-id"><code>${esc(rmOf(n))}: <em>${esc(n.archetypeId)}</em></code>` +
       `${n.renamedFrom ? ` <span class="muted">archetype name: ${esc(n.renamedFrom)}</span>` : ""}</p>` +
+      `${bindingsHtml(n.bindings)}` +
       `${usefulDesc(n) ? `<p class="sec-desc">${esc(usefulDesc(n))}</p>` : ""}${n.comment ? `<div class="sec-desc">${commentHtml(n)}</div>` : ""}` +
       `${pathHtml(n, "p")}`;
     parent.appendChild(det);
@@ -270,6 +275,33 @@ const annotationsHtml = (ann) =>
 /** A node comment, marked as such (wt2xt prints it as *comment*: under the description). */
 const commentHtml = (n) => (n.comment ? `<div class="node-comment"><span class="clabel">Comment</span>${esc(n.comment)}</div>` : "");
 
+/** Term bindings (SNOMED CT, LOINC …) as linked chips; hidden with the Bindings checkbox. */
+const bindingsHtml = (list, cls = "bindings") =>
+  list?.length
+    ? `<div class="${cls}">${list.map((b) => b.url
+      ? `<a class="bind" href="${esc(b.url)}" target="_blank" rel="noopener" title="${esc(b.title)}">${esc(b.label)}</a>`
+      : `<span class="bind" title="${esc(b.title)}">${esc(b.label)}</span>`).join("")}</div>`
+    : "";
+
+/** Short marker for a terminology: SCT for SNOMED CT, otherwise its name. */
+const termAbbr = (t) => (/^SNOMED/i.test(t) ? "SCT" : t || "code");
+
+/**
+ * A coded value's bindings: a small marker naming the terminology, which shows the
+ * linked codes when clicked (they are hidden until then).
+ */
+const valueBindingsHtml = (list) => {
+  if (!list?.length) return "";
+  const abbr = [...new Set(list.map((b) => termAbbr(b.terminology)))].join(" · ");
+  return `<span class="vbind"><button type="button" class="vbind-btn" aria-expanded="false" title="Show the binding: ${esc(list.map((b) => b.label).join(", "))}">${esc(abbr)}</button>` +
+    `${bindingsHtml(list, "bindings inline vbind-list")}</span>`;
+};
+
+/** How many bindings a tree has, on nodes and on coded values. */
+const countBindings = (n) => (n.bindings?.length ?? 0) +
+  (n.dataTypes ?? []).reduce((a, d) => a + (d.codes ?? []).reduce((b, c) => b + (c.bindings?.length ?? 0), 0), 0) +
+  (n.children ?? []).reduce((a, c) => a + countBindings(c), 0);
+
 /** A value that may be a term (`openehr::125::Pressure`): its code shows only with Technical. */
 const termHtml = (x) => {
   const { code, text } = splitTerm(x);
@@ -295,6 +327,7 @@ function headerRow(n, depth) {
     `${n.occurrences && !n.group ? ` <span class="occ">[${esc(n.occurrences)}]</span>` : ""}` +
     `${kind ? ` <span class="rm">${esc(kind)}</span>` : ""}` +
     `${n.archetypeId ? ` <span class="arch">${esc(n.archetypeId)}</span>` : ""}${flags(n)}` +
+    `${bindingsHtml(n.bindings)}` +
     `${!n.group && usefulDesc(n) ? `<div class="hdesc">${esc(usefulDesc(n))}</div>` : ""}` +
     `${!n.group && n.comment ? `<div class="hdesc">${commentHtml(n)}</div>` : ""}` +
     `${!n.group ? pathHtml(n) : ""}</td>`;
@@ -313,6 +346,7 @@ function dataRow(n, depth) {
       `${n.ism ? `<span class="dt" data-family="time" title="ISM state">${esc(n.ism.state ?? "?")}${n.ism.transition ? ` · ${esc(n.ism.transition)}` : ""}</span>` : ""}` +
       `${!n.dataTypes?.length && !n.slot && !n.ism && n.rmType ? `<span class="rm">${esc(n.rmType.toLowerCase().replace(/_/g, " "))}</span>` : ""}` +
       `${n.archetypeId ? `<span class="arch">${esc(n.archetypeId)}</span>` : ""}${flags(n)}</div>`,
+    bindingsHtml(n.bindings),
     pathHtml(n),
   ].join("");
 
@@ -329,7 +363,7 @@ function dataRow(n, depth) {
       vals.push(`<ul class="codes${long ? " clipped" : ""}">${d.codes.map((c, i) => {
         const cd = c.description && c.description !== c.text ? c.description : "";
         return `<li${cd ? ` title="${esc(cd)}"` : ""}${i >= CODES_SHOWN ? ' class="extra"' : ""}>${c.value !== undefined ? `<span class="ord">[${esc(c.value)}]</span> ` : ""}` +
-          `${c.code ? `<span class="ccode">${esc(codeOf(c))}::</span>` : ""}${esc(c.text)}</li>`;
+          `${c.code ? `<span class="ccode">${esc(codeOf(c))}::</span>` : ""}${esc(c.text)}${valueBindingsHtml(c.bindings)}</li>`;
       }).join("")}${long ? `<li class="more">… ${d.codes.length - CODES_SHOWN} more</li>` : ""}</ul>` +
         (long ? `<button type="button" class="show-all" data-n="${d.codes.length}">Show all ${d.codes.length}</button>` : ""));
     }
@@ -362,6 +396,12 @@ function setRowOpen(hrow, open) {
 }
 
 $("#tree").addEventListener("click", (e) => {
+  const vb = e.target.closest?.(".vbind-btn");
+  if (vb) {
+    const open = vb.parentElement.classList.toggle("open");
+    vb.setAttribute("aria-expanded", String(open));
+    return;
+  }
   const hrow = e.target.closest?.("tr.hrow");
   if (!hrow || e.target.closest("a, .copy-path, .show-all")) return;
   setRowOpen(hrow, hrow.classList.contains("closed"));
@@ -468,6 +508,7 @@ function updateLocation() {
   if (state.view !== "tree") p.set("view", state.view);
   if ($("#show-paths").checked) p.set("technical", "1");
   if ($("#show-paths").checked && state.pathStyle === "wt") p.set("paths", "wt");
+  if (!$("#show-bindings").checked) p.set("bindings", "0");
   const qs = p.toString();
   history.replaceState(null, "", qs ? `?${qs}` : location.pathname);
 }
@@ -507,6 +548,7 @@ for (const a of document.querySelectorAll("[data-example]")) {
 for (const b of document.querySelectorAll("[role=tab]")) b.addEventListener("click", () => setView(b.dataset.view));
 $("#lang").addEventListener("change", (e) => { state.language = e.target.value; render(); });
 $("#show-desc").addEventListener("change", (e) => $("#tree").classList.toggle("no-desc", !e.target.checked));
+$("#show-bindings").addEventListener("change", (e) => { $("#result").classList.toggle("no-bindings", !e.target.checked); updateLocation(); });
 $("#show-paths").addEventListener("change", (e) => {
   $("#tree").classList.toggle("show-paths", e.target.checked);
   $("#path-style-box").hidden = !e.target.checked;
@@ -565,6 +607,7 @@ state.language = params.get("lang");
 state.view = params.get("view") === "mindmap" ? "mindmap" : "tree";
 if (params.get("technical") === "1" || params.get("paths")) { $("#show-paths").checked = true; $("#tree").classList.add("show-paths"); $("#path-style-box").hidden = false; }
 state.pathStyle = params.get("paths") === "wt" ? "wt" : "aql";
+if (params.get("bindings") === "0") { $("#show-bindings").checked = false; $("#result").classList.add("no-bindings"); }
 $("#path-style").value = state.pathStyle;
 const initial = params.get("url");
 if (initial) { $("#url").value = initial; loadFromUrl(initial); }

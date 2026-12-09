@@ -4,8 +4,8 @@
 // same repository (and, failing that, from the openEHR CKM mirror) and the
 // whole set is flattened in the browser with ehrtslib.
 
-import { prepareAdl, toPlain, v, buildMeta, fromWebTemplate, resolveSourceUrl, adlComments, adlArchetypeId, gitlabProjectId, gitlabRawUrl } from "./model.js?v=2026-12-09.26";
-import { parseOet, buildOetView, oetMeta } from "./oet.js?v=2026-12-09.26";
+import { prepareAdl, toPlain, v, buildMeta, fromWebTemplate, resolveSourceUrl, adlComments, adlArchetypeId, gitlabProjectId, gitlabRawUrl, bindingIndex, parseBinding, mergeBindings } from "./model.js?v=2026-12-09.29";
+import { parseOet, buildOetView, oetMeta } from "./oet.js?v=2026-12-09.29";
 
 /** Where archetypes not found in the template's own repository are looked up. */
 export const FALLBACK_REPOS = [
@@ -365,25 +365,145 @@ function commentIndex(lib, kind, files, text) {
       }
     }
   }
-  // Template and overlay ids → the archetype each one specialises (from the .t.json).
+  const resolve = overlayResolver(kind, text, (id) => idx.has(id));
+  return (scope, code, lang) => {
+    const bags = idx.get(resolve(scope));
+    if (!bags) return undefined;
+    return bags[lang]?.[code] ?? Object.values(bags).map((b) => b[code]).find(Boolean);
+  };
+}
+
+/** Archetype ids may carry a full version (…v0.0.0) on one side and not the other. */
+const scopeKey = (id) => String(id ?? "").replace(/(\.v\d+)(\.\d+)+$/, "$1");
+
+/**
+ * scope → the key to look it up under. Archetype Designer overlays have their own ids
+ * (…t_visual_acuity…): those resolve to the archetype they specialise (from the .t.json).
+ */
+function overlayResolver(kind, text, has) {
   const aliases = new Map();
   if (kind === "t.json") {
     const walk = (o) => {
       if (!o || typeof o !== "object") return;
       const own = o.archetypeId?.value ?? (typeof o.archetypeId === "string" ? o.archetypeId : undefined);
-      if (own && typeof o.parentArchetypeId === "string") aliases.set(key(own), o.parentArchetypeId);
+      if (own && typeof o.parentArchetypeId === "string") aliases.set(scopeKey(own), o.parentArchetypeId);
       for (const x of Array.isArray(o) ? o : Object.values(o)) walk(x);
     };
     try { walk(JSON.parse(text)); } catch { /* not JSON */ }
   }
-  return (scope, code, lang) => {
-    // Archetype Designer overlays have their own ids (…t_visual_acuity…): use the archetype they specialise.
-    let id = key(scope);
-    for (let i = 0; i < 5 && !idx.has(id) && aliases.has(id); i++) id = key(aliases.get(id));
-    const bags = idx.get(id);
-    if (!bags) return undefined;
-    return bags[lang]?.[code] ?? Object.values(bags).map((b) => b[code]).find(Boolean);
+  return (scope) => {
+    let id = scopeKey(scope);
+    for (let i = 0; i < 5 && !has(id) && aliases.has(id); i++) id = scopeKey(aliases.get(id));
+    return id;
   };
+}
+
+// ---------- Term bindings ----------
+
+/**
+ * Term bindings by archetype: scope → (code or archetype path → bindings).
+ * Neither a parsed OPT nor the Web Template keeps them, so they are read from the OPT
+ * XML, or from the archetype files (and the template itself) a .t.json was built from.
+ */
+function bindingIndexFor(lib, kind, files, text) {
+  const idx = new Map();
+  const add = (scope, map) => {
+    scope = scopeKey(scope);
+    if (!scope || !map?.size) return;
+    const into = idx.get(scope) ?? new Map();
+    for (const [k, list] of map) into.set(k, mergeBindings(into.get(k), list));
+    idx.set(scope, into);
+  };
+  if (kind === "opt") {
+    // Each C_ARCHETYPE_ROOT (and the root <definition>) names its archetype_id first and lists its
+    // term_bindings last, after any archetypes nested in it, so track the nesting.
+    const re = /<(children|definition)\b([^>]*?)(\/?)>|<\/(children|definition)>|<archetype_id>\s*<value>([^<]+)<\/value>|<term_bindings terminology="([^"]*)">([\s\S]*?)<\/term_bindings>/g;
+    const stack = [];
+    const current = () => [...stack].reverse().find((f) => f.root);
+    for (const m of String(text).matchAll(re)) {
+      if (m[1]) {
+        if (!m[3]) stack.push({ root: m[1] === "definition" || /C_ARCHETYPE_ROOT/.test(m[2]), id: undefined });
+      } else if (m[4]) {
+        stack.pop();
+      } else if (m[5] !== undefined) {
+        const f = current();
+        if (f && !f.id) f.id = m[5].trim();
+      } else if (m[6] !== undefined) {
+        const scope = current()?.id;
+        const map = new Map();
+        for (const it of m[7].matchAll(/<items code="([^"]+)">([\s\S]*?)<\/items>/g)) {
+          const term = /<terminology_id>\s*<value>([^<]+)<\/value>/.exec(it[2])?.[1]?.trim();
+          const code = /<code_string>([^<]+)<\/code_string>/.exec(it[2])?.[1]?.trim();
+          const b = code ? parseBinding(m[6], { terminology_id: { value: term ?? m[6] }, code_string: code }) : undefined;
+          if (b) map.set(it[1].replace(/\/$/, "") || "/", mergeBindings(map.get(it[1]), [b]));
+        }
+        add(scope, map);
+      }
+    }
+  } else {
+    for (const f of files) {
+      if (!/\.adls?$/i.test(f.path)) continue;
+      try {
+        const r = lib.parser.parseAdl(prepareAdl(f.text));
+        const arch = r?.archetype ? toPlain(r.archetype) : undefined;
+        add(adlArchetypeId(f.text) ?? /([^/]+)\.adls?$/i.exec(f.path)?.[1], bindingIndex(arch?.ontology ?? arch?.terminology));
+      } catch { /* unreadable archetype: no bindings */ }
+    }
+    if (kind === "t.json") {
+      // The template's own bindings (Archetype Designer keeps them per overlay).
+      const walk = (o) => {
+        if (!o || typeof o !== "object") return;
+        const own = o.archetypeId?.value ?? (typeof o.archetypeId === "string" ? o.archetypeId : undefined);
+        const tb = o.terminology?.termBindings;
+        if (own && tb && Object.keys(tb).length) {
+          const map = new Map();
+          for (const [term, bag] of Object.entries(tb)) {
+            for (const [k, val] of Object.entries(bag ?? {})) {
+              const b = parseBinding(term, typeof val === "string" ? val : val?.value ?? val);
+              if (b.label) map.set(k.replace(/\/$/, "") || "/", mergeBindings(map.get(k), [b]));
+            }
+          }
+          add(own, map);
+        }
+        for (const x of Array.isArray(o) ? o : Object.values(o)) walk(x);
+      };
+      try { walk(JSON.parse(text)); } catch { /* not JSON */ }
+    }
+  }
+  const resolve = overlayResolver(kind, text, (id) => idx.has(id));
+  // An overlay's own bindings, then those of the archetype it specialises.
+  return (scope, key) => mergeBindings(idx.get(scopeKey(scope))?.get(key), idx.get(resolve(scope))?.get(key));
+}
+
+/** A node's path inside its own archetype: what follows the last archetype root in its template path. */
+const archetypePath = (p) => {
+  const segs = normPath(p).split("/");
+  const at = segs.map((s) => /\[openEHR-/.test(s)).lastIndexOf(true);
+  return at < 0 ? normPath(p) : `/${segs.slice(at + 1).join("/")}`.replace(/\/$/, "") || "/";
+};
+
+/** Put term bindings on nodes and coded values (the Web Template has none). */
+function addBindings(tree, scopes, bindingFor) {
+  const walk = (n) => {
+    const path = normPath(n.path ?? "");
+    const isRoot = /^openEHR-/.test(n.nodeId ?? "");
+    const scope = isRoot ? n.nodeId : scopes.get(path === "/" ? "" : path);
+    if (scope) {
+      const codes = isRoot ? ["at0000", "id1"] : /^(at|id)[\d.]+$/.test(n.nodeId ?? "") ? [n.nodeId] : [];
+      n.bindings = mergeBindings(n.bindings, mergeBindings(
+        codes.map((c) => bindingFor(scope, c)).find(Boolean),
+        isRoot ? undefined : bindingFor(scope, archetypePath(n.path ?? "")),
+      ));
+      for (const d of n.dataTypes ?? []) {
+        for (const c of d.codes ?? []) {
+          const code = String(c.code ?? "").replace(/^local::/, "");
+          if (/^at[\d.]+$/.test(code)) c.bindings = mergeBindings(c.bindings, bindingFor(scope, code));
+        }
+      }
+    }
+    (n.children ?? []).forEach(walk);
+  };
+  walk(tree);
 }
 
 /** Fill node comments (the Web Template has none). */
@@ -479,6 +599,7 @@ export async function loadTemplate(lib, { src, text, localFiles = [], onProgress
   const terms = termLookup(plainOpt);
   const scopes = nodeScopes(plainOpt);
   const commentFor = commentIndex(lib, kind, collected.files, text);
+  const bindingFor = bindingIndexFor(lib, kind, collected.files, text);
   const wtCache = new Map();
 
   return {
@@ -503,6 +624,7 @@ export async function loadTemplate(lib, { src, text, localFiles = [], onProgress
       };
       const tree = fromWebTemplate(wt, { language: lang, showContext, ordinalsFor });
       addComments(tree, scopes, commentFor, lang);
+      addBindings(tree, scopes, bindingFor);
       const meta = buildMeta(plainOpt, lang);
       meta.archetypeId = wt.templateId ?? v(plainOpt.template_id) ?? meta.archetypeId;
       meta.kind = kind;
