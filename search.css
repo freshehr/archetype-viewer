@@ -1,0 +1,58 @@
+/* Search page for repositories tagged openehr-content. Builds on styles.css. */
+main { width: 100%; max-width: 980px; margin: 0 auto; padding: 20px; }
+.load select {
+  font: inherit; font-size: 14px; padding: 6px 8px; border-radius: 6px;
+  border: 1px solid var(--line); background: var(--bg); color: var(--ink);
+}
+.load input[type=search] {
+  flex: 1; min-width: 0; padding: 7px 10px; font: inherit; font-size: 14px;
+  border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink);
+}
+.search-head h1 { font-size: 24px; margin: 4px 0 6px; }
+.search-head p { color: var(--muted); margin: 6px 0; }
+.topic-input { display: inline-flex; align-items: baseline; gap: 1px; }
+.topic-input input {
+  font: inherit; font-family: var(--mono); font-size: .9em; width: 17ch; padding: 1px 4px;
+  border: 1px solid var(--line); border-radius: 4px; background: var(--panel); color: var(--ink);
+}
+.source-status { font-size: 13px; display: flex; flex-wrap: wrap; gap: 6px 16px; }
+.source-status .err { color: #b3261e; }
+.source-status button { font-size: 12px; padding: 1px 8px; }
+
+.results { display: flex; flex-direction: column; gap: 10px; margin: 14px 0 20px; }
+.results .none { color: var(--muted); padding: 20px 0; }
+.repo {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px;
+}
+.repo-top { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.repo-name { font-weight: 650; font-size: 16px; text-decoration: none; }
+.repo-name .owner { font-weight: 450; color: var(--muted); }
+.host { font-size: 11px; padding: 1px 7px; border-radius: 10px; text-transform: uppercase; letter-spacing: .03em; }
+.host.github { background: var(--text-c); color: var(--text-i); }
+.host.codeberg { background: var(--qty-c); color: var(--qty-i); }
+.repo-meta { margin-left: auto; font-size: 13px; color: var(--muted); white-space: nowrap; }
+.repo-desc { margin: 4px 0 6px; }
+.repo-desc:empty { display: none; }
+.topics { display: flex; flex-wrap: wrap; gap: 4px; }
+.topics button {
+  font-size: 12px; padding: 0 8px; border-radius: 10px; border: 0;
+  background: var(--coded-c); color: var(--coded-i);
+}
+.topics button:hover { outline: 1px solid var(--coded-i); }
+.repo details { margin-top: 8px; }
+.repo summary { cursor: pointer; font-size: 13px; color: var(--accent); }
+.files-list { margin: 6px 0 0; padding: 0; list-style: none; font-size: 13px; max-height: 360px; overflow: auto; }
+.files-list li { display: flex; gap: 8px; padding: 2px 0; border-top: 1px solid var(--faint); }
+.files-list li a { font-family: var(--mono); font-size: 12px; word-break: break-all; }
+.files-list .kind { flex: none; width: 6.5em; color: var(--muted); font-size: 12px; }
+.files-note { font-size: 13px; color: var(--muted); }
+.hint { color: var(--muted); font-size: 13px; }
+.hint code { background: var(--faint); padding: 1px 5px; border-radius: 4px; }
+
+@media (max-width: 640px) {
+  .bar { flex-wrap: wrap; padding: 10px 16px; }
+  .load { flex-wrap: wrap; }
+  .load input[type=search] { flex-basis: 100%; }
+  main { padding: 16px; }
+  .repo-meta { margin-left: 0; width: 100%; }
+}

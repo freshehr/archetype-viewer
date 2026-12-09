@@ -35,6 +35,25 @@ Example:
 - **Languages:** every language in the archetype's terminology; the choice goes into
   the shareable URL.
 
+## Finding openEHR content repositories
+
+`search.html` lists public repositories tagged with the topic `openehr-content` on
+GitHub and Codeberg. Filter by name, owner, description or topic, limit to one host,
+and sort by last update, stars or name. Opening a repository lists its archetypes and
+templates, each linking to this viewer. Another topic can be searched with
+`search.html?topic=<topic>`; `q`, `host` and `sort` also go in the URL.
+
+To have a repository listed, add the `openehr-content` topic to it.
+
+Notes:
+
+- GitHub allows 10 unauthenticated searches a minute; results are cached for 10
+  minutes per tab.
+- Codeberg often throttles its repository search API, and a throttled answer has no
+  CORS header, so the browser only sees a failure. The page then shows the last
+  results this browser got (with their age), a link to Codeberg's own topic page,
+  and a Retry button.
+
 ## Templates
 
 | Format | How it is shown |

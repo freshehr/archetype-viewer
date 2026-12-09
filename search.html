@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>openEHR content search</title>
+<link rel="stylesheet" href="styles.css?v=2026-12-09.6">
+<link rel="stylesheet" href="search.css?v=2026-12-09.6">
+<script type="module" src="search.js?v=2026-12-09.6"></script>
+</head>
+<body>
+<header class="bar">
+  <a class="brand" href="./">Archetype viewer</a>
+  <form id="search-form" class="load">
+    <input id="filter" type="search" placeholder="Filter by name, owner, description or topic" spellcheck="false" autocomplete="off" aria-label="Filter repositories">
+    <select id="host" aria-label="Host">
+      <option value="">GitHub + Codeberg</option>
+      <option value="github">GitHub only</option>
+      <option value="codeberg">Codeberg only</option>
+    </select>
+    <select id="sort" aria-label="Sort">
+      <option value="updated">Recently updated</option>
+      <option value="stars">Most stars</option>
+      <option value="name">Name</option>
+    </select>
+  </form>
+</header>
+
+<main>
+  <section class="search-head">
+    <h1>openEHR content repositories</h1>
+    <p>Public repositories tagged with the topic
+      <label class="topic-input"><code>#</code><input id="topic" value="openehr-content" spellcheck="false" aria-label="Topic"></label>
+      on <a href="https://github.com/topics/openehr-content" id="gh-topic-link" target="_blank" rel="noopener">GitHub</a>
+      and <a href="https://codeberg.org/explore/repos?q=openehr-content&amp;topic=1" id="cb-topic-link" target="_blank" rel="noopener">Codeberg</a>.
+      Open a repository to list its archetypes and templates and view them here.
+    </p>
+    <p id="source-status" class="source-status"></p>
+  </section>
+
+  <section id="results" class="results" aria-live="polite"></section>
+
+  <p class="hint">To list your own repository here, add the topic <code>openehr-content</code> to it
+    (GitHub: the ⚙ next to <i>About</i>; Codeberg: <i>Manage topics</i> on the repository page).
+    Shareable link: <code>search.html?topic=…&amp;q=…</code></p>
+</main>
+
+<footer>
+  Searches the <a href="https://docs.github.com/en/rest/search/search#search-repositories" target="_blank" rel="noopener">GitHub</a>
+  and <a href="https://codeberg.org/api/swagger#/repository/repoSearch" target="_blank" rel="noopener">Codeberg</a> APIs from your browser
+</footer>
+</body>
+</html>

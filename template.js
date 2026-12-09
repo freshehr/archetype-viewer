@@ -59,7 +59,7 @@ export function viewUrlFor(repo, path) {
 }
 
 /** All clinical-model file paths in the repository at `ref`, cached for 10 minutes per tab. */
-async function listRepoPaths(repo) {
+export async function listRepoPaths(repo) {
   const cacheKey = `av-tree:${repo.host}:${repo.owner}/${repo.repo}@${repo.ref}`;
   try {
     const hit = JSON.parse(sessionStorage.getItem(cacheKey) ?? "null");
