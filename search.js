@@ -1,10 +1,10 @@
 // Finds public repositories tagged with any of a set of topics (by default
 // `openehr-content` and `openehr-knowledge-resources`) on GitHub and Codeberg, and
 // lists the templates and archetypes in each one, with the root node's
-// description and a link to view them in the archetype viewer. Runs in the browser.
+// description and a link to view them in the viewer. Runs in the browser.
 
-import { listRepoPaths, viewUrlFor, resolveSourceUrl } from "./template.js?v=2026-12-09.24";
-import { summarise, fileGroup, fileFormat, rmTypeOf } from "./summary.js?v=2026-12-09.24";
+import { listRepoPaths, viewUrlFor, resolveSourceUrl } from "./template.js?v=2026-12-09.25";
+import { summarise, fileGroup, fileFormat, rmTypeOf } from "./summary.js?v=2026-12-09.25";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);

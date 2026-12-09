@@ -1,6 +1,6 @@
 import * as lib from "./vendor/ehrtslib-0.21.0-parser.min.js";
-import { analyse, resolveSourceUrl, toMindmapData, toMarkdown, splitTerm } from "./model.js?v=2026-12-09.24";
-import { templateKind } from "./template.js?v=2026-12-09.24";
+import { analyse, resolveSourceUrl, toMindmapData, toMarkdown, splitTerm } from "./model.js?v=2026-12-09.25";
+import { templateKind } from "./template.js?v=2026-12-09.25";
 
 const MARKMAP_URL = "https://cdn.jsdelivr.net/npm/markmap-view@0.18.13/+esm";
 // The full ehrtslib bundle (template flattening, Web Template) is only loaded for templates.
@@ -36,7 +36,7 @@ async function openDocument(text, src, localFiles = []) {
   try {
     if (kind) {
       showStatus("Loading template tools…");
-      const [core, T] = await Promise.all([import(CORE_URL), import("./template.js?v=2026-12-09.24")]);
+      const [core, T] = await Promise.all([import(CORE_URL), import("./template.js?v=2026-12-09.25")]);
       doc = await T.loadTemplate(core, { src, text, localFiles, onProgress: (m) => showStatus(esc(m)) });
     } else {
       doc = archetypeDoc(text);
@@ -107,7 +107,7 @@ function render() {
 
 function renderHead(r, doc) {
   const m = r.meta;
-  document.title = `${r.tree.label} · Archetype viewer`;
+  document.title = `${r.tree.label} · openEHR Project Explorer`;
   $("#concept").textContent = r.tree.label;
   $("#archetype-id").textContent = m.archetypeId ?? "";
   const kind = $("#kind");

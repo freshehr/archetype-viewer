@@ -1,9 +1,12 @@
-# Archetype viewer
+# openEHR Project Explorer
 
 A static web page that shows an openEHR archetype (ADL 1.4 or ADL 2) or template
 (Archetype Designer `.t.json`, Ocean Template Editor `.oet`, operational template
 `.opt`) as a simple tree or as a mind map. Give it a link to a file on GitHub or
-Codeberg and it fetches, parses and renders the file in the browser. No server code.
+Codeberg and it fetches, parses and renders the file in the browser. It also finds
+openEHR content repositories on GitHub and Codeberg (see below). No server code.
+
+Live at <https://freshehr.github.io/archetype-viewer/>.
 
 ```
 https://<where-you-host-it>/?url=<link to the .adl / .t.json / .oet / .opt file>[&lang=nb][&view=mindmap][&technical=1[&paths=wt]]
