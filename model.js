@@ -40,7 +40,7 @@ export function fmtInterval(iv) {
   const hiInc = iv.upper_included !== false;
   if (hasLo && hasHi) {
     if (iv.lower === iv.upper && loInc && hiInc) return String(iv.lower);
-    return `${iv.lower}${loInc ? "" : ">"}..${hiInc ? "" : "<"}${iv.upper}`;
+    return `${loInc ? "" : ">"}${iv.lower}..${hiInc ? "" : "<"}${iv.upper}`;
   }
   if (hasLo) return `${loInc ? ">=" : ">"}${iv.lower}`;
   if (hasHi) return `${hiInc ? "<=" : "<"}${iv.upper}`;
@@ -141,6 +141,8 @@ export const OPENEHR_CODES = {
   // event math functions
   144: "maximum", 145: "minimum", 146: "mean", 147: "change", 148: "total", 149: "variation",
   267: "mode", 268: "median", 521: "decrease", 522: "increase", 640: "actual",
+  // composition category
+  431: "persistent", 433: "event", 451: "episodic",
   // null flavours
   253: "unknown", 271: "no information", 272: "masked", 273: "not applicable",
 };
@@ -325,8 +327,32 @@ export function languagesOf(arch) {
   return [orig, ...langs.filter((l) => l !== orig)];
 }
 
+/**
+ * Prepare ADL text for ehrtslib v0.21:
+ * - normalise line endings;
+ * - rewrite ADL 1.4 ordinal/scale shorthand (`1|[local::at0010],` lines), which
+ *   its 1.4→2 converter passes through but its ADL 2 parser rejects, into the
+ *   ADL 2 tuple form it does read. Real-valued items become DV_SCALE.
+ */
+export function prepareAdl(text) {
+  const item = String.raw`[ \t]*(-?\d+(?:\.\d+)?)\|\[([\w.\-]+)::([\w.\-]+)\][ \t]*(?:,|;[ \t]*-?\d+(?:\.\d+)?)?[ \t]*(?:--[^\n]*)?\n`;
+  const block = new RegExp(`^([ \\t]*)(?=-?\\d)(?:${item})+`, "gm");
+  return String(text)
+    .replace(/\r\n?/g, "\n")
+    // `|>-10.0..<10.0|` loses its minus sign in v0.21's interval reader; `|> -10.0..` does not.
+    .replace(/\|(>=|<=|>|<)-(?=\d)/g, "|$1 -")
+    .replace(/\.\.(<=|<)-(?=\d)/g, "..$1 -")
+    .replace(block, (whole, ind) => {
+      const items = [...whole.matchAll(/(-?\d+(?:\.\d+)?)\|\[([\w.\-]+)::([\w.\-]+)\]/g)];
+      const isScale = items.some((m) => m[1].includes("."));
+      const rows = items.map((m) => `${ind}\t\t[{${isScale && !m[1].includes(".") ? `${m[1]}.0` : m[1]}}, {[${m[3]}]}]`).join(",\n");
+      return `${ind}${isScale ? "DV_SCALE" : "DV_ORDINAL"} matches {\n${ind}\t[value, symbol] matches {\n${rows}\n${ind}\t}\n${ind}}\n`;
+    });
+}
+
 /** Everything the page needs, from ADL text. `lib` is the ehrtslib parser bundle. */
 export function analyse(lib, adlText, requestedLanguage) {
+  adlText = prepareAdl(adlText);
   const result = lib.parseAdl(adlText);
   if (!result?.archetype) {
     return { errors: result?.errors?.length ? result.errors : ["The parser returned no archetype."], warnings: result?.warnings ?? [] };
@@ -354,26 +380,161 @@ export function analyse(lib, adlText, requestedLanguage) {
   };
 }
 
+// ---------- Templates (from an ehrtslib Web Template) ----------
+
+const WT_DATA = /^(DV_|CODE_PHRASE$|PARTY_PROXY$|STRING$)/;
+
+/** Web Template validation range → `0..<1000`, `>=0`. */
+function fmtWtRange(r) {
+  if (!r) return undefined;
+  const has = (x) => x !== undefined && x !== null;
+  if (has(r.min) && has(r.max)) {
+    if (r.min === r.max) return String(r.min);
+    return `${r.minOp === ">" ? ">" : ""}${r.min}..${r.maxOp === "<" ? "<" : ""}${r.max}`;
+  }
+  if (has(r.min)) return `${r.minOp ?? ">="}${r.min}`;
+  if (has(r.max)) return `${r.maxOp ?? "<="}${r.max}`;
+  return undefined;
+}
+
+/**
+ * One data type from a Web Template leaf.
+ * `ordinalsFor(node)` supplies DV_ORDINAL/DV_SCALE items (value, code, text), which
+ * ehrtslib's Web Template leaves unlabelled (ordinal) or empty (scale).
+ */
+function wtDataType(n, lang, ordinalsFor) {
+  const dt = { type: n.rmType, details: [], codes: [] };
+  if (n.rmType === "DV_ORDINAL" || n.rmType === "DV_SCALE") {
+    const items = ordinalsFor?.(n);
+    if (items?.length) { dt.codes.push(...items); return dt; }
+  }
+  for (const inp of n.inputs ?? []) {
+    const list = inp.list ?? [];
+    if (inp.type === "CODED_TEXT") {
+      if (list.length) {
+        for (const x of list) {
+          const text = x.localizedLabels?.[lang] ?? x.label ??
+            (inp.terminology === "openehr" ? OPENEHR_CODES[x.value] : undefined) ?? x.value;
+          dt.codes.push({
+            code: x.value, text, value: x.ordinal,
+            description: x.localizedDescriptions?.[lang] ?? x.description,
+          });
+        }
+      } else if (inp.terminology) {
+        dt.details.push(`terminology: ${inp.terminology.replace(/^terminology:\/\//, "")}`);
+      }
+      continue;
+    }
+    if (n.rmType === "DV_QUANTITY" && inp.suffix === "unit") {
+      for (const u of list) {
+        const parts = [`units ${u.value}`];
+        const range = fmtWtRange(u.validation?.range);
+        if (range) parts.push(`range ${range}`);
+        const prec = fmtWtRange(u.validation?.precision);
+        if (prec) parts.push(`precision ${prec}`);
+        dt.details.push(parts.join(" · "));
+      }
+      continue;
+    }
+    if (n.rmType === "DV_QUANTITY" && inp.suffix === "magnitude") {
+      // Ranges are repeated per unit; only show here when there are no units.
+      if (!(n.inputs ?? []).some((i) => i.suffix === "unit" && i.list?.length)) {
+        const range = fmtWtRange(inp.validation?.range);
+        if (range) dt.details.push(`magnitude ${range}`);
+      }
+      continue;
+    }
+    const label = inp.suffix ?? "value";
+    const range = fmtWtRange(inp.validation?.range);
+    if (range) dt.details.push(`${label}: ${range}`);
+    if (inp.validation?.pattern) dt.details.push(`${label} pattern: ${inp.validation.pattern}`);
+    if (list.length && inp.type === "TEXT" && !["unit", "terminology"].includes(inp.suffix)) {
+      dt.details.push(`${label}: ${list.map((x) => x.label ?? x.value).join(", ")}`);
+    }
+    if (inp.defaultValue !== undefined && inp.suffix !== "unit") dt.details.push(`default ${label}: ${inp.defaultValue}`);
+  }
+  return dt;
+}
+
+/**
+ * View tree (same shape as for archetypes) from an ehrtslib Web Template.
+ * Options: language, showContext (RM context fields such as time, language, subject),
+ * ordinalsFor(node).
+ */
+export function fromWebTemplate(wt, { language, showContext = false, ordinalsFor } = {}) {
+  const lang = language ?? wt.defaultLanguage;
+  const conv = (n) => {
+    const isData = WT_DATA.test(n.rmType ?? "");
+    const node = {
+      label: n.localizedNames?.[lang] ?? n.localizedName ?? n.name,
+      description: n.localizedDescriptions?.[lang],
+      rmType: n.rmType,
+      nodeId: n.nodeId,
+      path: n.aqlPath,
+      occurrences: `${n.min ?? 0}..${n.max === -1 || n.max === undefined ? "*" : n.max}`,
+      dataTypes: [],
+      children: [],
+      context: !!n.inContext,
+    };
+    if (/^openEHR-/.test(n.nodeId ?? "")) node.archetypeId = n.nodeId;
+    if (n.annotations && Object.keys(n.annotations).length) node.annotations = n.annotations;
+    const kids = (n.children ?? []).filter((c) => showContext || !c.inContext);
+    if (isData) {
+      node.dataTypes.push(wtDataType(n, lang, ordinalsFor));
+    } else if (n.rmType === "ELEMENT" && kids.length && kids.every((c) => WT_DATA.test(c.rmType ?? ""))) {
+      // A choice of data types: the children are the alternatives.
+      node.dataTypes.push(...kids.map((c) => wtDataType(c, lang, ordinalsFor)));
+    } else {
+      node.children = kids.map(conv);
+    }
+    return node;
+  };
+  return conv(wt.tree);
+}
+
 // ---------- Mind map ----------
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 const DT_SHORT = (t) => t.replace(/^DV_/, "").replace(/_/g, " ").toLowerCase();
 
-/** Markmap data (INode) built from the view tree; content is HTML. */
+const MM_DT_FAMILY = (t) =>
+  /CODED|ORDINAL|SCALE|CODE_PHRASE|BOOLEAN/.test(t) ? "coded" : /QUANTITY|COUNT|PROPORTION|DURATION/.test(t) ? "quantity" : /DATE|TIME/.test(t) ? "time" : "text";
+
+/**
+ * Markmap data (INode) built from the view tree; content is HTML.
+ * Each label carries its description in `data-desc` (shown as a hover tooltip by the page),
+ * and each code list / slot list is one boxed node rather than a fan of loose leaves.
+ */
 export function toMindmapData(tree, opts = {}) {
   const { showValues = true } = opts;
+  const tip = (n) => {
+    const parts = [n.description, n.renamedFrom ? `Archetype name: ${n.renamedFrom}` : null, n.archetypeId ? n.archetypeId : null,
+      ...(n.dataTypes ?? []).flatMap((d) => d.details.map((x) => `${DT_SHORT(d.type)}: ${x}`))];
+    const text = parts.filter((p) => p && p !== "@ internal @" && p !== n.label).join("\n");
+    return text ? ` data-desc="${esc(text)}"` : "";
+  };
   const conv = (n) => {
-    const bits = [n.group ? `<i>${esc(n.label)}</i>` : `<b>${esc(n.label)}</b>`];
-    if (n.dataTypes?.length) bits.push(`<span style="opacity:.65">${esc(n.dataTypes.map((d) => DT_SHORT(d.type)).join(" | "))}</span>`);
-    if (n.occurrences && n.occurrences !== "0..1" && n.occurrences !== "1..1" && !n.group) bits.push(`<span style="opacity:.65">[${esc(n.occurrences)}]</span>`);
-    if (n.slot) bits.push(`<span style="opacity:.65">slot</span>`);
+    const name = n.group ? `<i>${esc(n.label)}</i>` : `<b>${esc(n.label)}</b>`;
+    const bits = [`<span class="mm-label"${tip(n)}>${name}</span>`];
+    if (n.dataTypes?.length) bits.push(`<span class="mm-meta">${esc(n.dataTypes.map((d) => DT_SHORT(d.type)).join(" | "))}</span>`);
+    if (n.occurrences && n.occurrences !== "0..1" && n.occurrences !== "1..1" && !n.group) bits.push(`<span class="mm-meta">[${esc(n.occurrences)}]</span>`);
+    if (n.slot) bits.push(`<span class="mm-meta">slot</span>`);
+    if (n.missing) bits.push(`<span class="mm-meta">not found</span>`);
     const children = (n.children ?? []).map(conv);
     if (showValues) {
-      for (const d of n.dataTypes ?? []) for (const c of d.codes ?? []) {
-        children.push({ content: `<span style="opacity:.8">${c.value !== undefined ? esc(c.value) + " · " : ""}${esc(c.text)}</span>`, children: [] });
+      for (const d of n.dataTypes ?? []) {
+        if (!d.codes?.length) continue;
+        const rows = d.codes.map((c) => {
+          const desc = c.description && c.description !== c.text ? ` data-desc="${esc(c.description)}"` : "";
+          return `<div class="mm-code"${desc}>${c.value !== undefined ? `<span class="mm-val">${esc(c.value)}</span>` : ""}${esc(c.text)}</div>`;
+        }).join("");
+        children.push({ content: `<div class="mm-box" data-family="${MM_DT_FAMILY(d.type)}">${rows}</div>`, children: [] });
       }
-      if (n.slot) for (const inc of n.slot.includes) children.push({ content: `<span style="opacity:.8">${esc(inc)}</span>`, children: [] });
+      if (n.slot) {
+        const rows = (n.slot.includes.length ? n.slot.includes : ["any"]).map((i) => `<div class="mm-code">${esc(i)}</div>`).join("");
+        children.push({ content: `<div class="mm-box" data-family="slot">${rows}</div>`, children: [] });
+      }
     }
     return { content: bits.join(" "), children };
   };

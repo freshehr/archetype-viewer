@@ -1,70 +1,122 @@
 import * as lib from "./vendor/ehrtslib-0.21.0-parser.min.js";
 import { analyse, resolveSourceUrl, toMindmapData, toMarkdown } from "./model.js";
+import { templateKind } from "./template.js";
 
 const MARKMAP_URL = "https://cdn.jsdelivr.net/npm/markmap-view@0.18.13/+esm";
+// The full ehrtslib bundle (template flattening, Web Template) is only loaded for templates.
+const CORE_URL = "./vendor/ehrtslib-0.21.0-core.min.js";
+
+const KIND_LABEL = { "t.json": "Template · Archetype Designer", oet: "Template · OET", opt: "Operational template" };
 
 const $ = (sel) => document.querySelector(sel);
-const state = { text: null, source: null, language: null, view: "tree", result: null, mm: null };
+const state = { source: null, language: null, view: "tree", doc: null, result: null, mm: null, showContext: false };
+
+// ---------- Documents ----------
+
+/** An archetype: parsed on demand per language. */
+function archetypeDoc(text) {
+  const cache = new Map();
+  const doc = {
+    kind: "archetype",
+    warnings: [],
+    view(language) {
+      const key = language ?? "";
+      if (!cache.has(key)) cache.set(key, analyse(lib, text, language));
+      const r = cache.get(key);
+      doc.languages = r.languages;
+      return r;
+    },
+  };
+  return doc;
+}
+
+async function openDocument(text, src, localFiles = []) {
+  const kind = templateKind(src.path, text);
+  let doc;
+  try {
+    if (kind) {
+      showStatus("Loading template tools…");
+      const [core, T] = await Promise.all([import(CORE_URL), import("./template.js")]);
+      doc = await T.loadTemplate(core, { src, text, localFiles, onProgress: (m) => showStatus(esc(m)) });
+    } else {
+      doc = archetypeDoc(text);
+    }
+  } catch (e) {
+    console.error(e);
+    return showStatus(`The file could not be read: ${esc(e.message)}`, true);
+  }
+  state.doc = doc;
+  render();
+}
 
 // ---------- Loading ----------
 
 async function loadFromUrl(input) {
   const src = resolveSourceUrl(input);
   state.source = src;
-  showStatus(`Loading ${src.path ?? input} …`);
+  showStatus(`Loading ${esc(src.path ?? input)} …`);
   let res;
   try {
     res = await fetch(src.fetchUrl, { cache: "no-cache" });
-  } catch (e) {
+  } catch {
     return showStatus(`Could not fetch the file. The site may not allow browsers to read it (CORS), or the link is wrong.<br><small>${esc(src.fetchUrl)}</small>`, true);
   }
   if (!res.ok) {
     return showStatus(`The server answered ${res.status}${res.statusText ? ` ${esc(res.statusText)}` : ""}${res.status === 404 ? " (not found)" : ""}. Check the link, branch name and that the repository is public.<br><small>${esc(src.fetchUrl)}</small>`, true);
   }
-  render(await res.text());
+  openDocument(await res.text(), src);
 }
 
-function loadFromFile(file) {
-  state.source = { viewUrl: null, path: file.name, local: true };
-  file.text().then(render);
+async function loadFromFiles(fileList) {
+  const files = await Promise.all([...fileList].map(async (f) => ({ path: f.name, text: await f.text() })));
+  // The template (if any) is the root; the other files supply its archetypes.
+  const root = files.find((f) => templateKind(f.path, f.text)) ?? files[0];
+  const others = files.filter((f) => f !== root);
+  state.source = { viewUrl: null, path: root.path, local: true };
+  openDocument(root.text, state.source, others);
 }
 
-function render(text) {
-  state.text = text;
-  let result;
+// ---------- Rendering ----------
+
+function render() {
+  const doc = state.doc;
+  if (!doc) return;
+  let r;
   try {
-    result = analyse(lib, text, state.language);
+    r = doc.view(state.language, { showContext: state.showContext });
   } catch (e) {
     console.error(e);
-    return showStatus(`The file could not be read as an archetype: ${esc(e.message)}`, true);
+    return showStatus(`The file could not be read: ${esc(e.message)}`, true);
   }
-  if (!result.tree) {
-    return showStatus(`The parser reported errors:<ul>${result.errors.map((x) => `<li>${esc(typeof x === "string" ? x : JSON.stringify(x))}</li>`).join("")}</ul>`, true);
+  if (!r.tree) {
+    return showStatus(`The parser reported errors:<ul>${(r.errors ?? []).map((x) => `<li>${esc(typeof x === "string" ? x : JSON.stringify(x))}</li>`).join("")}</ul>`, true);
   }
-  state.result = result;
-  state.language = result.language;
+  state.result = r;
+  state.language = r.language;
   $("#empty").hidden = true;
   $("#status").hidden = true;
   $("#result").hidden = false;
-  renderHead(result);
-  renderTree(result.tree);
-  renderWarnings(result);
+  $("#ctx-toggle").hidden = !(doc.kind === "t.json" || doc.kind === "opt");
+  renderHead(r, doc);
+  renderTree(r.tree);
+  renderFiles(doc);
+  renderWarnings([...(doc.warnings ?? []), ...(r.errors ?? []), ...(r.warnings ?? [])]);
   state.mmDirty = true;
   setView(state.view);
-  updateLocation();
 }
 
-// ---------- Header ----------
-
-function renderHead(r) {
+function renderHead(r, doc) {
   const m = r.meta;
   document.title = `${r.tree.label} · Archetype viewer`;
   $("#concept").textContent = r.tree.label;
   $("#archetype-id").textContent = m.archetypeId ?? "";
+  const kind = $("#kind");
+  kind.textContent = KIND_LABEL[doc.kind] ?? "";
+  kind.hidden = !KIND_LABEL[doc.kind];
   const lc = $("#lifecycle");
   lc.textContent = (m.lifecycle ?? "").replace(/_/g, " ");
   lc.hidden = !m.lifecycle;
-  lc.dataset.state = m.lifecycle ?? "";
+  lc.dataset.state = (m.lifecycle ?? "").toLowerCase();
   const link = $("#source-link");
   if (state.source?.viewUrl) { link.href = state.source.viewUrl; link.hidden = false; link.textContent = sourceLabel(state.source); }
   else { link.hidden = true; }
@@ -82,8 +134,9 @@ function renderHead(r) {
   $("#about").hidden = !rows.length;
 
   const sel = $("#lang");
-  sel.innerHTML = r.languages.map((l) => `<option value="${esc(l)}"${l === r.language ? " selected" : ""}>${esc(l)}</option>`).join("");
-  sel.disabled = r.languages.length < 2;
+  const langs = r.languages ?? [];
+  sel.innerHTML = langs.map((l) => `<option value="${esc(l)}"${l === r.language ? " selected" : ""}>${esc(l)}</option>`).join("");
+  sel.disabled = langs.length < 2;
 }
 
 function sourceLabel(s) {
@@ -91,9 +144,26 @@ function sourceLabel(s) {
   return "source";
 }
 
-function renderWarnings(r) {
+/** For templates: the files that were loaded, with links, and the archetypes that weren't found. */
+function renderFiles(doc) {
+  const box = $("#files");
+  const files = doc.files ?? [];
+  const missing = doc.unresolved ?? [];
+  box.hidden = !(files.length > 1 || missing.length);
+  if (box.hidden) return;
+  box.querySelector("summary").textContent = `Files used (${files.length})${missing.length ? ` · ${missing.length} not found` : ""}`;
+  const li = files.map((f) => {
+    const viewer = f.url && /\.adls?$/i.test(f.name) ? ` · <a href="?url=${encodeURIComponent(f.url)}">view</a>` : "";
+    const name = f.url ? `<a href="${esc(f.url)}" target="_blank" rel="noopener">${esc(f.name)}</a>` : esc(f.name);
+    return `<li>${name} <span class="muted">${esc(f.source === "root" ? "template" : f.repoLabel)}</span>${viewer}</li>`;
+  });
+  const miss = missing.map((id) => `<li class="missing">${esc(id)} <span class="muted">not found in the repository or the CKM mirror</span></li>`);
+  box.querySelector("ul").innerHTML = [...li, ...miss].join("");
+  if (missing.length) box.open = true;
+}
+
+function renderWarnings(items) {
   const box = $("#warnings");
-  const items = [...(r.errors ?? []), ...(r.warnings ?? [])];
   box.hidden = !items.length;
   box.querySelector("ul").innerHTML = items.map((w) => `<li>${esc(typeof w === "string" ? w : JSON.stringify(w))}</li>`).join("");
 }
@@ -113,13 +183,16 @@ function renderTree(tree) {
   host.innerHTML = "";
   const ul = document.createElement("ul");
   ul.className = "nodes root";
-  for (const ch of tree.children) ul.appendChild(nodeEl(ch, 0));
+  for (const ch of tree.children) ul.appendChild(nodeEl(ch));
   host.appendChild(ul);
 }
 
-function nodeEl(n, depth) {
+function nodeEl(n) {
   const li = document.createElement("li");
-  li.className = n.group ? "group" : n.slot ? "node slot" : n.dataTypes?.length ? "node element" : "node container";
+  li.className = [
+    n.group ? "group" : n.slot ? "node slot" : n.dataTypes?.length ? "node element" : "node container",
+    n.hidden ? "is-hidden" : "", n.missing ? "is-missing" : "", n.context ? "is-context" : "",
+  ].join(" ");
 
   const head = `
     <span class="name">${esc(n.label)}</span>
@@ -127,10 +200,14 @@ function nodeEl(n, depth) {
     ${(n.dataTypes ?? []).map((d) => `<span class="dt" data-family="${DT_FAMILY(d.type)}" title="${esc(d.type)}">${esc(dtLabel(d.type))}</span>`).join("")}
     ${n.slot ? `<span class="dt" data-family="slot">slot · ${esc((n.rmType ?? "").toLowerCase())}</span>` : ""}
     ${n.ism ? `<span class="dt" data-family="time" title="ISM state">${esc(n.ism.state ?? "?")}${n.ism.transition ? ` · ${esc(n.ism.transition)}` : ""}</span>` : ""}
-    ${!n.group && !n.dataTypes?.length && !n.slot && !n.ism && n.rmType ? `<span class="rm">${esc(n.rmType.toLowerCase().replace(/_/g, " "))}</span>` : ""}
+    ${n.archetypeId ? `<span class="arch" title="archetype">${esc(n.archetypeId)}</span>` : ""}
+    ${n.missing ? `<span class="flag missing">not found</span>` : ""}
+    ${n.hidden ? `<span class="flag">hidden on form</span>` : ""}
+    ${!n.group && !n.dataTypes?.length && !n.slot && !n.ism && !n.archetypeId && !n.missing && n.rmType ? `<span class="rm">${esc(n.rmType.toLowerCase().replace(/_/g, " "))}</span>` : ""}
   `;
 
   const body = [];
+  if (n.renamedFrom) body.push(`<p class="desc">Archetype name: ${esc(n.renamedFrom)}</p>`);
   if (n.description && n.description !== "@ internal @" && n.description !== n.label) body.push(`<p class="desc">${esc(n.description)}</p>`);
   if (n.comment) body.push(`<p class="desc comment">${esc(n.comment)}</p>`);
   for (const d of n.dataTypes ?? []) {
@@ -144,6 +221,9 @@ function nodeEl(n, depth) {
     body.push(`<p class="constraint"><span class="k">allows</span> ${inc.map((i) => `<code>${esc(i)}</code>`).join(" ")}</p>`);
     if (n.slot.excludes.length) body.push(`<p class="constraint"><span class="k">excludes</span> ${n.slot.excludes.map((i) => `<code>${esc(i)}</code>`).join(" ")}</p>`);
   }
+  for (const [k, val] of Object.entries(n.annotations ?? {})) {
+    body.push(`<p class="constraint"><span class="k">${esc(k)}</span> ${esc(typeof val === "string" ? val : JSON.stringify(val))}</p>`);
+  }
   if (!n.group && n.path) body.push(`<p class="path"><code>${esc(n.path)}</code></p>`);
 
   if (n.children?.length) {
@@ -152,7 +232,7 @@ function nodeEl(n, depth) {
     det.innerHTML = `<summary>${head}</summary>${body.join("")}`;
     const ul = document.createElement("ul");
     ul.className = "nodes";
-    for (const ch of n.children) ul.appendChild(nodeEl(ch, depth + 1));
+    for (const ch of n.children) ul.appendChild(nodeEl(ch));
     det.appendChild(ul);
     li.appendChild(det);
   } else {
@@ -169,16 +249,19 @@ async function renderMindmap() {
   const svg = $("#mm-svg-el");
   try {
     markmapModule ??= await import(MARKMAP_URL);
-  } catch (e) {
+  } catch {
     $("#mindmap").insertAdjacentHTML("afterbegin", `<p class="status error">Could not load the mind-map library from the CDN.</p>`);
     return;
   }
   const { Markmap, deriveOptions } = markmapModule;
   const data = toMindmapData(state.result.tree, { showValues: $("#mm-values").checked });
   if (!state.mm) {
+    svg.innerHTML = "";
     state.mm = Markmap.create(svg, deriveOptions({ initialExpandLevel: -1, spacingVertical: 6, paddingX: 10, duration: 300, maxWidth: 320 }), data);
-    // Refit whenever the panel changes size (window resize, first reveal).
-    new ResizeObserver(() => fitSoon()).observe($("#mindmap"));
+    if (!state.mmObserved) {
+      new ResizeObserver(() => fitSoon()).observe($("#mindmap"));
+      state.mmObserved = true;
+    }
   } else {
     await state.mm.setData(data);
   }
@@ -196,11 +279,38 @@ function fitSoon() {
   }, 150);
 }
 
+/** Hover tooltip for mind-map labels and code-list rows (descriptions live in data-desc). */
+function wireTooltip() {
+  const host = $("#mindmap");
+  const tip = $("#mm-tip");
+  host.addEventListener("mousemove", (e) => {
+    const el = e.target.closest?.("[data-desc]");
+    if (!el || !host.contains(el)) { tip.hidden = true; return; }
+    tip.textContent = el.dataset.desc;
+    tip.hidden = false;
+    const box = host.getBoundingClientRect();
+    let x = e.clientX - box.left + 14, y = e.clientY - box.top + 16;
+    const w = tip.offsetWidth, h = tip.offsetHeight;
+    if (x + w > box.width - 8) {
+      const left = e.clientX - box.left - w - 14;
+      x = left >= 8 ? left : Math.max(8, box.width - w - 8);
+    }
+    if (y + h > box.height - 8) y = Math.max(8, e.clientY - box.top - h - 12);
+    tip.style.transform = `translate(${x}px, ${y}px)`;
+  });
+  host.addEventListener("mouseleave", () => (tip.hidden = true));
+}
+
 function downloadSvg() {
-  const svg = $("#mm-svg-el").cloneNode(true);
+  const live = $("#mm-svg-el");
+  const svg = live.cloneNode(true);
   svg.setAttribute("xmlns", "http://www.w3.org/2000/svg");
-  const bbox = $("#mm-svg-el").getBBox();
+  const bbox = live.getBBox();
   svg.setAttribute("viewBox", `${bbox.x - 20} ${bbox.y - 20} ${bbox.width + 40} ${bbox.height + 40}`);
+  // Carry the box/label styles into the file.
+  const css = [...document.styleSheets].flatMap((s) => { try { return [...s.cssRules]; } catch { return []; } })
+    .map((r) => r.cssText).filter((t) => /\.mm-/.test(t)).join("\n");
+  svg.insertAdjacentHTML("afterbegin", `<style>${css}</style>`);
   const blob = new Blob([svg.outerHTML], { type: "image/svg+xml" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
@@ -227,7 +337,8 @@ function updateLocation() {
   const p = new URLSearchParams();
   const input = $("#url").value.trim();
   if (input && !state.source?.local) p.set("url", input);
-  if (state.result && state.language && state.language !== state.result.languages[0]) p.set("lang", state.language);
+  const langs = state.result?.languages ?? [];
+  if (state.language && langs.length && state.language !== langs[0]) p.set("lang", state.language);
   if (state.view !== "tree") p.set("view", state.view);
   const qs = p.toString();
   history.replaceState(null, "", qs ? `?${qs}` : location.pathname);
@@ -258,17 +369,18 @@ $("#load-form").addEventListener("submit", (e) => {
   if (u) { state.language = null; loadFromUrl(u); }
 });
 $("#file").addEventListener("change", (e) => {
-  const f = e.target.files?.[0];
-  if (f) { $("#url").value = ""; state.language = null; loadFromFile(f); }
+  const fl = e.target.files;
+  if (fl?.length) { $("#url").value = ""; state.language = null; loadFromFiles(fl); }
 });
 for (const a of document.querySelectorAll("[data-example]")) {
   a.href = `?url=${encodeURIComponent(a.dataset.example)}`;
-  a.addEventListener("click", (e) => { e.preventDefault(); $("#url").value = a.dataset.example; loadFromUrl(a.dataset.example); });
+  a.addEventListener("click", (e) => { e.preventDefault(); $("#url").value = a.dataset.example; state.language = null; loadFromUrl(a.dataset.example); });
 }
 for (const b of document.querySelectorAll("[role=tab]")) b.addEventListener("click", () => setView(b.dataset.view));
-$("#lang").addEventListener("change", (e) => { state.language = e.target.value; render(state.text); });
+$("#lang").addEventListener("change", (e) => { state.language = e.target.value; render(); });
 $("#show-desc").addEventListener("change", (e) => $("#tree").classList.toggle("no-desc", !e.target.checked));
 $("#show-paths").addEventListener("change", (e) => $("#tree").classList.toggle("show-paths", e.target.checked));
+$("#show-ctx").addEventListener("change", (e) => { state.showContext = e.target.checked; render(); });
 $("#expand-all").addEventListener("click", () => document.querySelectorAll("#tree details").forEach((d) => (d.open = true)));
 $("#collapse-all").addEventListener("click", () => document.querySelectorAll("#tree details").forEach((d) => (d.open = false)));
 $("#mm-fit").addEventListener("click", () => fitSoon());
@@ -278,6 +390,7 @@ $("#mm-copy").addEventListener("click", async (e) => {
   await navigator.clipboard.writeText(toMarkdown(state.result.tree, state.result.meta));
   const b = e.currentTarget; const t = b.textContent; b.textContent = "Copied"; setTimeout(() => (b.textContent = t), 1200);
 });
+wireTooltip();
 
 // Initial load from the query string.
 const params = new URLSearchParams(location.search);

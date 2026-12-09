@@ -11,19 +11,28 @@
 <header class="bar">
   <a class="brand" href="./">Archetype viewer</a>
   <form id="load-form" class="load">
-    <input id="url" type="url" placeholder="Link to an .adl file on GitHub or Codeberg" spellcheck="false" autocomplete="off" aria-label="Archetype URL">
+    <input id="url" type="url" placeholder="Link to an archetype or template on GitHub or Codeberg" spellcheck="false" autocomplete="off" aria-label="Archetype or template URL">
     <button type="submit">View</button>
-    <label class="file-btn" title="Open a local .adl file">Open file<input id="file" type="file" accept=".adl,.adls,.txt"></label>
+    <label class="file-btn" title="Open local files: an archetype, or a template plus the archetypes it uses">Open files<input id="file" type="file" multiple accept=".adl,.adls,.oet,.opt,.json,.txt,.xml"></label>
   </form>
 </header>
 
 <main>
   <section id="empty" class="empty">
-    <h1>See an openEHR archetype as a simple tree or a mind map</h1>
-    <p>Paste a link to an ADL 1.4 or ADL 2 archetype file on GitHub or Codeberg (any branch, tag or commit), or open a local file. Everything runs in your browser.</p>
-    <p class="examples">Try:
+    <h1>See an openEHR archetype or template as a simple tree or a mind map</h1>
+    <p>Paste a link to a file on GitHub or Codeberg (any branch, tag or commit), or open local files. Everything runs in your browser.</p>
+    <ul class="formats">
+      <li><b>Archetypes</b>: ADL 1.4 <code>.adl</code> or ADL 2 <code>.adls</code></li>
+      <li><b>Templates</b>: Archetype Designer <code>.t.json</code>, Ocean Template Editor <code>.oet</code>, operational template <code>.opt</code>. The archetypes a <code>.t.json</code> or <code>.oet</code> uses are fetched from the same repository, or from the openEHR CKM mirror.</li>
+    </ul>
+    <p class="examples">Archetypes:
       <a data-example="https://codeberg.org/openEHR-no/archetypes-wip/src/branch/main/definition/archetypes/openEHR-EHR-EVALUATION.adverse_event.v0.adl">Adverse event (Codeberg)</a> ·
       <a data-example="https://github.com/openEHR/CKM-mirror/blob/master/local/archetypes/entry/observation/openEHR-EHR-OBSERVATION.blood_pressure.v2.adl">Blood pressure (GitHub)</a>
+    </p>
+    <p class="examples">Templates:
+      <a data-example="https://codeberg.org/openEHR-no/archetypes-wip/src/branch/main/definition/templates/visual_acuity_test_baseline_aid.t.json">Visual acuity (.t.json)</a> ·
+      <a data-example="https://github.com/openEHR/CKM-mirror/blob/master/local/templates/composition/EAR%20Primary%20Hip%20Arthroplasty%20Report.oet">Hip arthroplasty report (.oet)</a> ·
+      <a data-example="https://github.com/ErikSundvall/ehrtslib/blob/main/test_data/opt14/ehrbase_blood_pressure_simple.de.v0.opt">Blood pressure (.opt)</a>
     </p>
     <p class="hint">Shareable links: <code>?url=&lt;file link&gt;&amp;lang=nb&amp;view=mindmap</code></p>
   </section>
@@ -34,6 +43,7 @@
     <div class="head">
       <div class="title-row">
         <h1 id="concept"></h1>
+        <span id="kind" class="chip kind" hidden></span>
         <span id="lifecycle" class="chip"></span>
       </div>
       <div class="sub">
@@ -45,6 +55,10 @@
       <details id="about" class="about">
         <summary>Purpose, use and other details</summary>
         <dl id="about-list"></dl>
+      </details>
+      <details id="files" class="about files" hidden>
+        <summary>Files used</summary>
+        <ul></ul>
       </details>
     </div>
 
@@ -58,6 +72,7 @@
       <span class="tree-tools">
         <label><input type="checkbox" id="show-desc" checked> Descriptions</label>
         <label><input type="checkbox" id="show-paths"> Paths</label>
+        <label id="ctx-toggle" hidden title="RM fields such as time, language, subject"><input type="checkbox" id="show-ctx"> RM fields</label>
         <button id="expand-all" class="ghost">Expand all</button>
         <button id="collapse-all" class="ghost">Collapse</button>
       </span>
@@ -70,7 +85,7 @@
     </div>
 
     <div id="tree" class="tree"></div>
-    <div id="mindmap" class="mindmap" hidden><svg id="mm-svg-el"></svg></div>
+    <div id="mindmap" class="mindmap" hidden><svg id="mm-svg-el"></svg><div id="mm-tip" class="mm-tip" hidden></div></div>
     <details id="warnings" class="warnings" hidden><summary>Parser notes</summary><ul></ul></details>
   </section>
 </main>

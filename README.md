@@ -1,11 +1,12 @@
 # Archetype viewer
 
-A static web page that shows an openEHR archetype (ADL 1.4 or ADL 2) as a simple
-tree or as a mind map. Give it a link to an `.adl` file on GitHub or Codeberg and
-it fetches, parses and renders the file in the browser. No server code.
+A static web page that shows an openEHR archetype (ADL 1.4 or ADL 2) or template
+(Archetype Designer `.t.json`, Ocean Template Editor `.oet`, operational template
+`.opt`) as a simple tree or as a mind map. Give it a link to a file on GitHub or
+Codeberg and it fetches, parses and renders the file in the browser. No server code.
 
 ```
-https://<where-you-host-it>/?url=<link to the .adl file>[&lang=nb][&view=mindmap]
+https://<where-you-host-it>/?url=<link to the .adl / .t.json / .oet / .opt file>[&lang=nb][&view=mindmap]
 ```
 
 Example:
@@ -23,10 +24,50 @@ Example:
   element with its occurrences, data types (colour-coded), description, local coded
   values, quantity units/ranges, other primitive constraints, slot includes/excludes,
   and ACTION pathway steps with their ISM state. Paths can be shown on demand.
-- **Mind map:** the same tree drawn with [Markmap](https://markmap.js.org). It can
-  copy the outline as Markdown (for Markmap, Xmind, Obsidian …) or download an SVG.
+- **Mind map:** the same tree drawn with [Markmap](https://markmap.js.org). Hover a
+  node to see its description; each value set (and each slot's allowed archetypes)
+  is drawn as one boxed node. It can copy the outline as Markdown (for Markmap,
+  Xmind, Obsidian …) or download an SVG.
 - **Languages:** every language in the archetype's terminology; the choice goes into
   the shareable URL.
+
+## Templates
+
+| Format | How it is shown |
+| --- | --- |
+| `.opt` (operational template XML) | parsed and turned into a Web Template by ehrtslib; nothing else is fetched |
+| `.t.json` (Archetype Designer) | the archetypes it uses are fetched, the template is specialised against its root archetype and flattened, then shown from the Web Template |
+| `.oet` (Ocean Template Editor) | the archetypes it uses are fetched, slotted into each other as the template says, then its rules applied: occurrences, exclusions (`max=0`), renames, hide-on-form, allowed values |
+
+For `.t.json` and `.oet` the archetypes are looked up, in order, in local files you
+opened together with the template, the template's own repository (any folder), and
+the [openEHR CKM mirror](https://github.com/openEHR/CKM-mirror). The *Files used*
+panel lists where each came from (with a link to view it here), and any it could not
+find; those stay in the tree as "not found" placeholders. *RM fields* shows reference
+model attributes (times, language, subject …) for `.t.json` and `.opt`.
+
+Notes:
+
+- Finding archetypes in a GitHub repository uses GitHub's API, which allows 60
+  unauthenticated requests an hour per network. When that runs out, the file list
+  comes from jsDelivr instead (which may lag a branch by a few hours). Listings are
+  cached for 10 minutes per tab.
+- Many older CKM-mirror `.oet` files name archetype versions that are no longer
+  published; those show as not found.
+- To view a template whose archetypes aren't public, use *Open files* and select the
+  template together with its `.adl` files.
+
+Workarounds for ehrtslib 0.21 (worth reporting upstream):
+
+- ADL 1.4 ordinals (`1|[local::at0010]`) don't parse; the page rewrites them to the
+  ADL 2 tuple form first. Real-valued ones become `DV_SCALE`.
+- `|>-10.0..|`-style intervals lose the minus sign; a space is inserted.
+- `flattenToOperationalTemplate` ignores a differential template's parent archetype,
+  so the template is specialised against it first.
+- The Web Template has no labels/values for `DV_ORDINAL` and no inputs for
+  `DV_SCALE`; these are filled from the operational template.
+- The OET compiler can't fill slots that have no node id (e.g. `COMPOSITION.content`),
+  so `.oet` files are assembled by the page (`oet.js`) instead.
 
 ## Accepted links
 
@@ -47,8 +88,6 @@ Limits:
   path in a blob link; use the commit SHA or a `raw.githubusercontent.com/.../refs/heads/feature/x/...` link.
 - Private repositories won't load (no token handling). That would need a small proxy.
 - Specialised ADL 2 archetypes show only their differential, not the flattened result.
-- Templates (`.oet`, `.opt`, `.t.json`) aren't handled; ehrtslib can parse them, so
-  this could be added.
 
 ## Files
 
@@ -56,8 +95,11 @@ Limits:
 | --- | --- |
 | `index.html`, `styles.css` | page and styling (light and dark) |
 | `app.js` | loading, rendering, view switching, URL state |
-| `model.js` | parsed archetype → view tree, mind-map data, Markdown, URL rewriting (no DOM, runs in Node too) |
-| `vendor/ehrtslib-0.21.0-parser.min.js` | [ehrtslib](https://github.com/ErikSundvall/ehrtslib) v0.21 parser bundle (Apache-2.0, see `vendor/ehrtslib-LICENSE`) |
+| `model.js` | parsed archetype or Web Template → view tree, mind-map data, Markdown, URL rewriting (no DOM, runs in Node too) |
+| `template.js` | template loading: finding and fetching archetypes, flattening, Web Template, ordinal labels |
+| `oet.js` | `.oet` parsing and assembly |
+| `vendor/ehrtslib-0.21.0-parser.min.js` | [ehrtslib](https://github.com/ErikSundvall/ehrtslib) v0.21 parser bundle, used for archetypes (Apache-2.0, see `vendor/ehrtslib-LICENSE`) |
+| `vendor/ehrtslib-0.21.0-core.min.js` | the full ehrtslib bundle (1.7 MB), loaded only when a template is opened |
 
 Markmap (`markmap-view@0.18.13`) is loaded from jsDelivr when the mind map is first opened.
 
@@ -87,6 +129,6 @@ Apache-2.0 ([vendor/ehrtslib-LICENSE](vendor/ehrtslib-LICENSE)).
 
 ## Updating ehrtslib
 
-Download `ehrtslib-<version>-parser.min.js` from the
-[releases](https://github.com/ErikSundvall/ehrtslib/releases), put it in `vendor/`,
-and change the import at the top of `app.js`.
+Download `ehrtslib-<version>-parser.min.js` and `ehrtslib-<version>-core.min.js`
+from the [releases](https://github.com/ErikSundvall/ehrtslib/releases), put them in
+`vendor/`, and change the import and `CORE_URL` at the top of `app.js`.

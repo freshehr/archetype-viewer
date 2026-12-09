@@ -164,3 +164,40 @@ footer { text-align: center; padding: 16px; font-size: 12px; color: var(--muted)
   .about dl { grid-template-columns: 1fr; }
   .toolbar { top: 0; position: static; }
 }
+
+/* ---------- Templates ---------- */
+.empty .formats { color: var(--muted); padding-left: 18px; margin: 8px 0 14px; }
+.empty .formats li { margin: 4px 0; }
+.chip.kind { background: var(--slot-c); color: var(--slot-i); }
+.files ul { margin: 10px 0 0; padding-left: 18px; font-size: 14px; }
+.files li { margin: 3px 0; }
+.files .muted, .muted { color: var(--muted); font-size: 12px; }
+.files li.missing { color: #a3471c; }
+.arch { font-family: var(--mono); font-size: 11px; color: var(--muted); border: 1px dashed var(--line); border-radius: 4px; padding: 0 5px; }
+.flag { font-size: 11px; padding: 1px 6px; border-radius: 4px; background: var(--faint); color: var(--muted); }
+.flag.missing { background: #fbe9e0; color: #a3471c; }
+@media (prefers-color-scheme: dark) { .flag.missing { background: #3a2418; color: #f0b090; } .files li.missing { color: #f0b090; } }
+.is-hidden > .leaf .name, .is-hidden > details > summary .name { opacity: .6; font-style: italic; }
+.is-context > .leaf .name, .is-context > details > summary .name { color: var(--muted); }
+
+/* ---------- Mind map: labels, boxed code lists, tooltip ---------- */
+.mindmap { position: relative; }
+.mm-label[data-desc] { cursor: help; }
+.mm-meta { opacity: .65; }
+.mm-box {
+  display: inline-block; border: 1.5px solid var(--coded-i); border-radius: 6px;
+  background: var(--coded-c); padding: 3px 8px; margin: 2px 0; line-height: 1.45;
+}
+.mm-box[data-family=quantity] { border-color: var(--qty-i); background: var(--qty-c); }
+.mm-box[data-family=slot] { border-color: var(--slot-i); background: var(--slot-c); border-style: dashed; font-family: var(--mono); font-size: .9em; }
+.mm-code { white-space: nowrap; }
+.mm-code[data-desc] { cursor: help; }
+.mm-val { display: inline-block; min-width: 1.6em; font-weight: 650; margin-right: 4px; }
+.mm-tip {
+  position: absolute; left: 0; top: 0; z-index: 5; pointer-events: none;
+  max-width: 360px; padding: 8px 10px; border-radius: 6px; white-space: pre-line;
+  background: var(--panel); color: var(--ink); border: 1px solid var(--line);
+  box-shadow: 0 4px 14px rgba(0,0,0,.15); font-size: 13px; line-height: 1.4;
+}
+
+[hidden] { display: none !important; }
