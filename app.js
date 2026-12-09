@@ -1,6 +1,6 @@
 import * as lib from "./vendor/ehrtslib-0.21.0-parser.min.js";
-import { analyse, resolveSourceUrl, toMindmapData, toMarkdown, splitTerm } from "./model.js?v=2026-12-09.23";
-import { templateKind } from "./template.js?v=2026-12-09.23";
+import { analyse, resolveSourceUrl, toMindmapData, toMarkdown, splitTerm } from "./model.js?v=2026-12-09.24";
+import { templateKind } from "./template.js?v=2026-12-09.24";
 
 const MARKMAP_URL = "https://cdn.jsdelivr.net/npm/markmap-view@0.18.13/+esm";
 // The full ehrtslib bundle (template flattening, Web Template) is only loaded for templates.
@@ -36,7 +36,7 @@ async function openDocument(text, src, localFiles = []) {
   try {
     if (kind) {
       showStatus("Loading template tools…");
-      const [core, T] = await Promise.all([import(CORE_URL), import("./template.js?v=2026-12-09.23")]);
+      const [core, T] = await Promise.all([import(CORE_URL), import("./template.js?v=2026-12-09.24")]);
       doc = await T.loadTemplate(core, { src, text, localFiles, onProgress: (m) => showStatus(esc(m)) });
     } else {
       doc = archetypeDoc(text);

@@ -44,7 +44,8 @@ code { font-family: var(--mono); font-size: .86em; }
   display: flex; gap: 16px; align-items: center;
   padding: 10px 20px; background: var(--panel); border-bottom: 1px solid var(--line);
 }
-.brand { font-weight: 650; color: var(--ink); text-decoration: none; white-space: nowrap; }
+.brand { font-weight: 650; color: var(--ink); text-decoration: none; white-space: nowrap; display: inline-flex; align-items: center; gap: 8px; }
+.brand img { display: block; }
 .load { display: flex; gap: 8px; flex: 1; max-width: 900px; }
 .load input[type=url] {
   flex: 1; min-width: 0; padding: 7px 10px; font: inherit; font-size: 14px;
@@ -84,12 +85,14 @@ main { flex: 1; width: 100%; max-width: 1100px; margin: 0 auto; padding: 24px 20
 .choice-form input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 .choice-form button { padding: 8px 14px; }
 .choice .formats { margin: 10px 0 8px; font-size: 13px; }
-.nav { margin-left: auto; white-space: nowrap; }
+.nav { margin-left: auto; white-space: nowrap; display: flex; align-items: center; gap: 10px; }
 .nav a {
   font-size: 14px; text-decoration: none; padding: 6px 12px; border-radius: 6px;
   border: 1px solid var(--accent); color: var(--accent);
 }
 .nav a:hover { background: var(--accent); color: var(--accent-ink); }
+.nav a.gh { display: inline-flex; padding: 5px; border-color: transparent; color: var(--muted); }
+.nav a.gh:hover { background: transparent; color: var(--ink); border-color: var(--line); }
 .empty p { color: var(--muted); }
 .empty .examples a { cursor: pointer; }
 .hint code { background: var(--faint); padding: 1px 5px; border-radius: 4px; }
@@ -199,6 +202,9 @@ main { flex: 1; width: 100%; max-width: 1100px; margin: 0 auto; padding: 24px 20
 .warnings summary { cursor: pointer; }
 
 footer { text-align: center; padding: 16px; font-size: 12px; color: var(--muted); border-top: 1px solid var(--line); }
+.foot-brand { display: flex; align-items: center; justify-content: center; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; font-size: 13px; }
+/* The logo is drawn on white, so it sits on a white tile in dark mode too. */
+.foot-logo { display: block; background: #fff; border-radius: 6px; padding: 4px 6px; line-height: 0; }
 
 @media (max-width: 700px) {
   .bar { flex-wrap: wrap; }

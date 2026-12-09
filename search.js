@@ -3,8 +3,8 @@
 // lists the templates and archetypes in each one, with the root node's
 // description and a link to view them in the archetype viewer. Runs in the browser.
 
-import { listRepoPaths, viewUrlFor, resolveSourceUrl } from "./template.js?v=2026-12-09.23";
-import { summarise, fileGroup, fileFormat, rmTypeOf } from "./summary.js?v=2026-12-09.23";
+import { listRepoPaths, viewUrlFor, resolveSourceUrl } from "./template.js?v=2026-12-09.24";
+import { summarise, fileGroup, fileFormat, rmTypeOf } from "./summary.js?v=2026-12-09.24";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
