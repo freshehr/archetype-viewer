@@ -13,6 +13,7 @@
   --time-c: #f6eee2;  --time-i: #87531a;
   --slot-c: #f3ebf8;  --slot-i: #6a3a8c;
   --other-c: #eef1f4; --other-i: #475260;
+  --cluster-c: #e2f3f3; --cluster-i: #17656b;
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   color-scheme: light dark;
 }
@@ -26,6 +27,7 @@
     --time-c: #3a2c1a;  --time-i: #e6b77c;
     --slot-c: #31233b;  --slot-i: #d0a8ec;
     --other-c: #2a3038; --other-i: #c3ccd6;
+    --cluster-c: #173031; --cluster-i: #8fd6d6;
   }
 }
 
@@ -178,6 +180,8 @@ main { flex: 1; width: 100%; max-width: 1100px; margin: 0 auto; padding: 24px 20
 .dt[data-family=quantity] { background: var(--qty-c);   color: var(--qty-i); }
 .dt[data-family=time]     { background: var(--time-c);  color: var(--time-i); }
 .dt[data-family=slot]     { background: var(--slot-c);  color: var(--slot-i); }
+.dt[data-family=cluster]  { background: var(--cluster-c); color: var(--cluster-i); }
+.tree .hrow .dt { margin-left: 6px; vertical-align: 1px; }
 .tree .comment { color: var(--muted); }
 .tree .constraint { font-size: 13px; }
 .tree .constraint .k { color: var(--muted); }
