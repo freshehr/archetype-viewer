@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Archetype viewer</title>
-<link rel="stylesheet" href="styles.css?v=2026-12-09.22">
-<script type="module" src="app.js?v=2026-12-09.22"></script>
+<link rel="stylesheet" href="styles.css?v=2026-12-09.23">
+<script type="module" src="app.js?v=2026-12-09.23"></script>
 </head>
 <body>
 <header class="bar">
@@ -15,27 +15,49 @@
     <button type="submit">View</button>
     <label class="file-btn" title="Open local files: an archetype, or a template plus the archetypes it uses">Open files<input id="file" type="file" multiple accept=".adl,.adls,.oet,.opt,.json,.txt,.xml"></label>
   </form>
+  <nav class="nav"><a href="search.html">Search repositories</a></nav>
 </header>
 
 <main>
   <section id="empty" class="empty">
-    <h1>See an openEHR archetype or template as a simple tree or a mind map</h1>
-    <p>Paste a link to a file on GitHub or Codeberg (any branch, tag or commit), or open local files. Everything runs in your browser.</p>
-    <ul class="formats">
-      <li><b>Archetypes</b>: ADL 1.4 <code>.adl</code> or ADL 2 <code>.adls</code></li>
-      <li><b>Templates</b>: Archetype Designer <code>.t.json</code>, Ocean Template Editor <code>.oet</code>, operational template <code>.opt</code>. The archetypes a <code>.t.json</code> or <code>.oet</code> uses are fetched from the same repository, or from the openEHR CKM mirror.</li>
-    </ul>
-    <p class="examples">Archetypes:
-      <a data-example="https://codeberg.org/openEHR-no/archetypes-wip/src/branch/main/definition/archetypes/openEHR-EHR-EVALUATION.adverse_event.v0.adl">Adverse event (Codeberg)</a> ·
-      <a data-example="https://github.com/openEHR/CKM-mirror/blob/master/local/archetypes/entry/observation/openEHR-EHR-OBSERVATION.blood_pressure.v2.adl">Blood pressure (GitHub)</a>
-    </p>
-    <p class="examples">Templates:
-      <a data-example="https://codeberg.org/openEHR-no/archetypes-wip/src/branch/main/definition/templates/visual_acuity_test_baseline_aid.t.json">Visual acuity (.t.json)</a> ·
-      <a data-example="https://github.com/openEHR/CKM-mirror/blob/master/local/templates/composition/EAR%20Primary%20Hip%20Arthroplasty%20Report.oet">Hip arthroplasty report (.oet)</a> ·
-      <a data-example="https://github.com/ErikSundvall/ehrtslib/blob/main/test_data/opt14/ehrbase_blood_pressure_simple.de.v0.opt">Blood pressure (.opt)</a>
-    </p>
-    <p class="examples">Or <a href="search.html">browse openEHR content repositories</a> on GitHub and Codeberg (topic <code>openehr-content</code>).</p>
-    <p class="hint">Shareable links: <code>?url=&lt;file link&gt;&amp;lang=nb&amp;view=mindmap</code></p>
+    <h1>openEHR archetypes and templates, in your browser</h1>
+    <p class="lead-in">Find published openEHR content, or open any archetype or template as a simple tree or a mind map. Nothing is uploaded: everything runs in your browser.</p>
+
+    <div class="choices">
+      <section class="choice">
+        <h2><span class="num">1</span> Find openEHR content</h2>
+        <p>Search the GitHub and Codeberg repositories tagged <code>openehr-content</code> or <code>openehr-knowledge-resources</code>, and browse the templates and archetypes in each one.</p>
+        <form class="choice-form" action="search.html" method="get">
+          <input type="search" name="q" placeholder="Optional filter, e.g. oncology or freshehr" aria-label="Filter repositories" spellcheck="false" autocomplete="off">
+          <button type="submit">Search repositories</button>
+        </form>
+        <p class="small"><a href="search.html">See all repositories</a></p>
+      </section>
+
+      <section class="choice">
+        <h2><span class="num">2</span> View an archetype or template</h2>
+        <p>Paste a link to a file on GitHub or Codeberg (any branch, tag or commit), or open files from your computer.</p>
+        <form class="choice-form" action="./" method="get">
+          <input type="url" name="url" required placeholder="https://github.com/…/file.adl" aria-label="Archetype or template URL" spellcheck="false" autocomplete="off">
+          <button type="submit">View</button>
+          <label class="file-btn" for="file" title="Open local files: an archetype, or a template plus the archetypes it uses">Open files</label>
+        </form>
+        <ul class="formats">
+          <li><b>Archetypes</b>: ADL 1.4 <code>.adl</code>, ADL 2 <code>.adls</code></li>
+          <li><b>Templates</b>: <code>.t.json</code>, <code>.oet</code>, <code>.opt</code>. The archetypes a <code>.t.json</code> or <code>.oet</code> uses are fetched from its repository, or the openEHR CKM mirror.</li>
+        </ul>
+        <p class="examples small">Try an archetype:
+          <a data-example="https://codeberg.org/openEHR-no/archetypes-wip/src/branch/main/definition/archetypes/openEHR-EHR-EVALUATION.adverse_event.v0.adl">Adverse event</a> ·
+          <a data-example="https://github.com/openEHR/CKM-mirror/blob/master/local/archetypes/entry/observation/openEHR-EHR-OBSERVATION.blood_pressure.v2.adl">Blood pressure</a>
+          <br>or a template:
+          <a data-example="https://codeberg.org/openEHR-no/archetypes-wip/src/branch/main/definition/templates/visual_acuity_test_baseline_aid.t.json">Visual acuity (.t.json)</a> ·
+          <a data-example="https://github.com/openEHR/CKM-mirror/blob/master/local/templates/composition/EAR%20Primary%20Hip%20Arthroplasty%20Report.oet">Hip arthroplasty (.oet)</a> ·
+          <a data-example="https://github.com/ErikSundvall/ehrtslib/blob/main/test_data/opt14/ehrbase_blood_pressure_simple.de.v0.opt">Blood pressure (.opt)</a>
+        </p>
+      </section>
+    </div>
+
+    <p class="hint">Shareable links: <code>?url=&lt;file link&gt;&amp;lang=nb&amp;view=mindmap</code> · <code>search.html?q=…&amp;topic=…</code></p>
   </section>
 
   <section id="status" class="status" hidden></section>
