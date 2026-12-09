@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Archetype viewer</title>
+<link rel="stylesheet" href="styles.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<header class="bar">
+  <a class="brand" href="./">Archetype viewer</a>
+  <form id="load-form" class="load">
+    <input id="url" type="url" placeholder="Link to an .adl file on GitHub or Codeberg" spellcheck="false" autocomplete="off" aria-label="Archetype URL">
+    <button type="submit">View</button>
+    <label class="file-btn" title="Open a local .adl file">Open file<input id="file" type="file" accept=".adl,.adls,.txt"></label>
+  </form>
+</header>
+
+<main>
+  <section id="empty" class="empty">
+    <h1>See an openEHR archetype as a simple tree or a mind map</h1>
+    <p>Paste a link to an ADL 1.4 or ADL 2 archetype file on GitHub or Codeberg (any branch, tag or commit), or open a local file. Everything runs in your browser.</p>
+    <p class="examples">Try:
+      <a data-example="https://codeberg.org/openEHR-no/archetypes-wip/src/branch/main/definition/archetypes/openEHR-EHR-EVALUATION.adverse_event.v0.adl">Adverse event (Codeberg)</a> ·
+      <a data-example="https://github.com/openEHR/CKM-mirror/blob/master/local/archetypes/entry/observation/openEHR-EHR-OBSERVATION.blood_pressure.v2.adl">Blood pressure (GitHub)</a>
+    </p>
+    <p class="hint">Shareable links: <code>?url=&lt;file link&gt;&amp;lang=nb&amp;view=mindmap</code></p>
+  </section>
+
+  <section id="status" class="status" hidden></section>
+
+  <section id="result" hidden>
+    <div class="head">
+      <div class="title-row">
+        <h1 id="concept"></h1>
+        <span id="lifecycle" class="chip"></span>
+      </div>
+      <div class="sub">
+        <code id="archetype-id"></code>
+        <a id="source-link" target="_blank" rel="noopener">source</a>
+        <span id="author"></span>
+      </div>
+      <p id="concept-desc" class="lead"></p>
+      <details id="about" class="about">
+        <summary>Purpose, use and other details</summary>
+        <dl id="about-list"></dl>
+      </details>
+    </div>
+
+    <div class="toolbar">
+      <div class="tabs" role="tablist">
+        <button role="tab" data-view="tree" aria-selected="true">Tree</button>
+        <button role="tab" data-view="mindmap" aria-selected="false">Mind map</button>
+      </div>
+      <label class="lang">Language <select id="lang"></select></label>
+      <span class="spacer"></span>
+      <span class="tree-tools">
+        <label><input type="checkbox" id="show-desc" checked> Descriptions</label>
+        <label><input type="checkbox" id="show-paths"> Paths</label>
+        <button id="expand-all" class="ghost">Expand all</button>
+        <button id="collapse-all" class="ghost">Collapse</button>
+      </span>
+      <span class="mm-tools" hidden>
+        <label><input type="checkbox" id="mm-values" checked> Values</label>
+        <button id="mm-fit" class="ghost">Fit</button>
+        <button id="mm-copy" class="ghost" title="Markdown outline for Markmap, Xmind, Obsidian">Copy Markdown</button>
+        <button id="mm-svg" class="ghost">Download SVG</button>
+      </span>
+    </div>
+
+    <div id="tree" class="tree"></div>
+    <div id="mindmap" class="mindmap" hidden><svg id="mm-svg-el"></svg></div>
+    <details id="warnings" class="warnings" hidden><summary>Parser notes</summary><ul></ul></details>
+  </section>
+</main>
+
+<footer>
+  Parsed in the browser with <a href="https://github.com/ErikSundvall/ehrtslib" target="_blank" rel="noopener">ehrtslib</a>
+  · mind map by <a href="https://markmap.js.org" target="_blank" rel="noopener">Markmap</a>
+</footer>
+</body>
+</html>
