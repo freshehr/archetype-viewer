@@ -4,8 +4,8 @@
 // same repository (and, failing that, from the openEHR CKM mirror) and the
 // whole set is flattened in the browser with ehrtslib.
 
-import { prepareAdl, toPlain, v, buildMeta, fromWebTemplate, resolveSourceUrl, adlComments, adlArchetypeId } from "./model.js?v=2026-12-09.25";
-import { parseOet, buildOetView, oetMeta } from "./oet.js?v=2026-12-09.25";
+import { prepareAdl, toPlain, v, buildMeta, fromWebTemplate, resolveSourceUrl, adlComments, adlArchetypeId, gitlabProjectId, gitlabRawUrl } from "./model.js?v=2026-12-09.26";
+import { parseOet, buildOetView, oetMeta } from "./oet.js?v=2026-12-09.26";
 
 /** Where archetypes not found in the template's own repository are looked up. */
 export const FALLBACK_REPOS = [
@@ -46,6 +46,7 @@ export function templateKind(path, text) {
 
 function rawUrl(repo, path) {
   const enc = path.split("/").map(encodeURIComponent).join("/");
+  if (repo.host === "gitlab") return gitlabRawUrl(repo.owner, repo.repo, repo.ref, path);
   return repo.host === "codeberg"
     ? `https://codeberg.org/api/v1/repos/${repo.owner}/${repo.repo}/raw/${enc}?ref=${encodeURIComponent(repo.ref)}`
     : `https://raw.githubusercontent.com/${repo.owner}/${repo.repo}/${repo.ref}/${enc}`;
@@ -53,6 +54,7 @@ function rawUrl(repo, path) {
 
 export function viewUrlFor(repo, path) {
   const enc = path.split("/").map(encodeURIComponent).join("/");
+  if (repo.host === "gitlab") return `https://gitlab.com/${repo.owner}/${repo.repo}/-/blob/${repo.ref}/${enc}`;
   return repo.host === "codeberg"
     ? `https://codeberg.org/${repo.owner}/${repo.repo}/src/branch/${repo.ref}/${enc}`
     : `https://github.com/${repo.owner}/${repo.repo}/blob/${repo.ref}/${enc}`;
@@ -97,6 +99,21 @@ async function listRepoPathsUncached(repo) {
       const json = await res.json();
       for (const t of json.tree ?? []) if (t.type === "blob" && CLINICAL.test(t.path)) out.push(t.path);
       if (!json.truncated || !(json.tree ?? []).length) break;
+    }
+    return out;
+  }
+  if (repo.host === "gitlab") {
+    const out = [];
+    // Keyset pagination: each page's Link header names the next one.
+    let url = `https://gitlab.com/api/v4/projects/${gitlabProjectId(repo.owner, repo.repo)}/repository/tree?recursive=true&per_page=100&pagination=keyset&ref=${encodeURIComponent(repo.ref)}`;
+    for (let page = 1; url && page <= 200; page++) {
+      const res = await fetch(url);
+      if (!res.ok) {
+        if (res.status === 429) throw new Error("GitLab's API limit was reached. Try again in a minute.");
+        throw new Error(`Listing ${repo.owner}/${repo.repo}@${repo.ref} failed: ${res.status}`);
+      }
+      for (const t of await res.json()) if (t.type === "blob" && CLINICAL.test(t.path)) out.push(t.path);
+      url = /<([^>]+)>;\s*rel="next"/.exec(res.headers.get("link") ?? "")?.[1];
     }
     return out;
   }

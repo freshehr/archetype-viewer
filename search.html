@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Search repositories · openEHR Project Explorer</title>
-<link rel="stylesheet" href="styles.css?v=2026-12-09.25">
-<link rel="stylesheet" href="search.css?v=2026-12-09.25">
-<script type="module" src="search.js?v=2026-12-09.25"></script>
+<link rel="stylesheet" href="styles.css?v=2026-12-09.26">
+<link rel="stylesheet" href="search.css?v=2026-12-09.26">
+<script type="module" src="search.js?v=2026-12-09.26"></script>
 </head>
 <body>
 <header class="bar">
@@ -14,8 +14,9 @@
   <form id="search-form" class="load">
     <input id="filter" type="search" placeholder="Filter by name, owner, description or topic" spellcheck="false" autocomplete="off" aria-label="Filter repositories">
     <select id="host" aria-label="Host">
-      <option value="">GitHub + Codeberg</option>
+      <option value="">All hosts</option>
       <option value="github">GitHub only</option>
+      <option value="gitlab">GitLab only</option>
       <option value="codeberg">Codeberg only</option>
     </select>
     <select id="sort" aria-label="Sort">
@@ -30,7 +31,7 @@
 <main>
   <section class="search-head">
     <h1>openEHR content repositories</h1>
-    <p>Public repositories on GitHub and Codeberg tagged with any of these topics:</p>
+    <p>Public repositories on GitHub, GitLab and Codeberg tagged with any of these topics:</p>
     <p class="topic-row"><input id="topic" value="openehr-content, openehr-knowledge-resources" spellcheck="false" aria-label="Topics, separated by commas"></p>
     <p class="topic-links" id="topic-links"></p>
     <p>Open a repository to see its templates and archetypes, with the description of each one's root node, and view them here.</p>
@@ -40,7 +41,7 @@
   <section id="results" class="results" aria-live="polite"></section>
 
   <p class="hint">To list your own repository here, add the topic <code>openehr-content</code> or <code>openehr-knowledge-resources</code> to it
-    (GitHub: the ⚙ next to <i>About</i>; Codeberg: <i>Manage topics</i> on the repository page).
+    (GitHub: the ⚙ next to <i>About</i>; GitLab: <i>Settings › General › Topics</i>; Codeberg: <i>Manage topics</i> on the repository page).
     Shareable link: <code>search.html?topic=a,b&amp;q=…</code></p>
 </main>
 
@@ -51,6 +52,7 @@
   </div>
   <div>
   Searches the <a href="https://docs.github.com/en/rest/search/search#search-repositories" target="_blank" rel="noopener">GitHub</a>
+  · <a href="https://docs.gitlab.com/api/projects/#list-all-projects" target="_blank" rel="noopener">GitLab</a>
   and <a href="https://codeberg.org/api/swagger#/repository/repoSearch" target="_blank" rel="noopener">Codeberg</a> APIs from your browser
   </div>
 </footer>

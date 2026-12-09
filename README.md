@@ -2,9 +2,9 @@
 
 A static web page that shows an openEHR archetype (ADL 1.4 or ADL 2) or template
 (Archetype Designer `.t.json`, Ocean Template Editor `.oet`, operational template
-`.opt`) as a simple tree or as a mind map. Give it a link to a file on GitHub or
-Codeberg and it fetches, parses and renders the file in the browser. It also finds
-openEHR content repositories on GitHub and Codeberg (see below). No server code.
+`.opt`) as a simple tree or as a mind map. Give it a link to a file on GitHub,
+GitLab or Codeberg and it fetches, parses and renders the file in the browser. It also
+finds openEHR content repositories on GitHub, GitLab and Codeberg (see below). No server code.
 
 Live at <https://freshehr.github.io/archetype-viewer/>.
 
@@ -41,7 +41,7 @@ Example:
 
 ## Finding openEHR content repositories
 
-`search.html` lists public repositories on GitHub and Codeberg tagged with the topic
+`search.html` lists public repositories on GitHub, GitLab and Codeberg tagged with the topic
 `openehr-content` or `openehr-knowledge-resources`. Filter by name, owner, description
 or topic, limit to one host, and sort by last update, stars or name; each repository
 links to its README. Opening a repository lists its **templates** and **archetypes**
@@ -55,6 +55,11 @@ Notes:
 
 - GitHub allows 10 unauthenticated searches a minute (one per topic is used); results
   are cached for 10 minutes per tab.
+- GitLab matches topics case-sensitively, so the page first looks up every spelling of
+  each topic (for example `openEHR` as well as `openehr`). GitLab allows a limited
+  number of unauthenticated requests per network and, once that is used up, blocks
+  the network for up to an hour; the page then pauses reading files from GitLab
+  rather than adding to it.
 - Descriptions are read from each file as its row scrolls into view, in the browser's
   language when the file has it, otherwise its original language. An `.oet` has no
   terms of its own, so its purpose is shown instead.

@@ -1,6 +1,6 @@
 import * as lib from "./vendor/ehrtslib-0.21.0-parser.min.js";
-import { analyse, resolveSourceUrl, toMindmapData, toMarkdown, splitTerm } from "./model.js?v=2026-12-09.25";
-import { templateKind } from "./template.js?v=2026-12-09.25";
+import { analyse, resolveSourceUrl, toMindmapData, toMarkdown, splitTerm } from "./model.js?v=2026-12-09.26";
+import { templateKind } from "./template.js?v=2026-12-09.26";
 
 const MARKMAP_URL = "https://cdn.jsdelivr.net/npm/markmap-view@0.18.13/+esm";
 // The full ehrtslib bundle (template flattening, Web Template) is only loaded for templates.
@@ -36,7 +36,7 @@ async function openDocument(text, src, localFiles = []) {
   try {
     if (kind) {
       showStatus("Loading template tools…");
-      const [core, T] = await Promise.all([import(CORE_URL), import("./template.js?v=2026-12-09.25")]);
+      const [core, T] = await Promise.all([import(CORE_URL), import("./template.js?v=2026-12-09.26")]);
       doc = await T.loadTemplate(core, { src, text, localFiles, onProgress: (m) => showStatus(esc(m)) });
     } else {
       doc = archetypeDoc(text);
@@ -60,6 +60,10 @@ async function loadFromUrl(input) {
     res = await fetch(src.fetchUrl, { cache: "no-cache" });
   } catch {
     return showStatus(`Could not fetch the file. The site may not allow browsers to read it (CORS), or the link is wrong.<br><small>${esc(src.fetchUrl)}</small>`, true);
+  }
+  if (res.status === 429) {
+    const host = { github: "GitHub", gitlab: "GitLab", codeberg: "Codeberg" }[src.host] ?? "The server";
+    return showStatus(`${host} is limiting requests from your network right now (too many requests). Try again later; for GitLab this can take up to an hour.<br><small>${esc(src.fetchUrl)}</small>`, true);
   }
   if (!res.ok) {
     return showStatus(`The server answered ${res.status}${res.statusText ? ` ${esc(res.statusText)}` : ""}${res.status === 404 ? " (not found)" : ""}. Check the link, branch name and that the repository is public.<br><small>${esc(src.fetchUrl)}</small>`, true);
@@ -142,7 +146,8 @@ function renderHead(r, doc) {
 }
 
 function sourceLabel(s) {
-  if (s.host && s.owner) return `${s.host === "github" ? "GitHub" : "Codeberg"} · ${s.owner}/${s.repo}@${s.ref}`;
+  const hosts = { github: "GitHub", gitlab: "GitLab", codeberg: "Codeberg" };
+  if (s.host && s.owner) return `${hosts[s.host] ?? s.host} · ${s.owner}/${s.repo}@${s.ref}`;
   return "source";
 }
 

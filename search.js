@@ -1,26 +1,29 @@
 // Finds public repositories tagged with any of a set of topics (by default
-// `openehr-content` and `openehr-knowledge-resources`) on GitHub and Codeberg, and
+// `openehr-content` and `openehr-knowledge-resources`) on GitHub, GitLab and Codeberg, and
 // lists the templates and archetypes in each one, with the root node's
 // description and a link to view them in the viewer. Runs in the browser.
 
-import { listRepoPaths, viewUrlFor, resolveSourceUrl } from "./template.js?v=2026-12-09.25";
-import { summarise, fileGroup, fileFormat, rmTypeOf } from "./summary.js?v=2026-12-09.25";
+import { listRepoPaths, viewUrlFor, resolveSourceUrl } from "./template.js?v=2026-12-09.26";
+import { summarise, fileGroup, fileFormat, rmTypeOf } from "./summary.js?v=2026-12-09.26";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const CACHE_MS = 10 * 60 * 1000;
 const TOPIC_RE = /^[a-z0-9][a-z0-9-]{0,49}$/;
 const DEFAULT_TOPICS = ["openehr-content", "openehr-knowledge-resources"];
-const HOSTS = ["github", "codeberg"];
-const HOST_LABEL = { github: "GitHub", codeberg: "Codeberg" };
+const HOSTS = ["github", "gitlab", "codeberg"];
+const HOST_LABEL = { github: "GitHub", gitlab: "GitLab", codeberg: "Codeberg" };
 // Descriptions are shown in the browser's language when a file has it.
 const LANG = (navigator.language || "en").split("-")[0].toLowerCase();
 
-const state = { topics: DEFAULT_TOPICS, repos: { github: [], codeberg: [] }, status: {}, stale: {} };
+const emptyRepos = () => Object.fromEntries(HOSTS.map((h) => [h, []]));
+const state = { topics: DEFAULT_TOPICS, repos: emptyRepos(), status: {}, stale: {} };
 
-const topicLink = (host, topic) => host === "github"
-  ? `https://github.com/topics/${encodeURIComponent(topic)}`
-  : `https://codeberg.org/explore/repos?q=${encodeURIComponent(topic)}&topic=1`;
+const topicLink = (host, topic) => ({
+  github: `https://github.com/topics/${encodeURIComponent(topic)}`,
+  gitlab: `https://gitlab.com/explore/projects/topics/${encodeURIComponent(topic)}`,
+  codeberg: `https://codeberg.org/explore/repos?q=${encodeURIComponent(topic)}&topic=1`,
+})[host];
 
 // ---------- Session cache ----------
 
@@ -83,9 +86,43 @@ async function searchCodeberg(topic) {
   return out;
 }
 
+async function searchGitlab(topic) {
+  const api = "https://gitlab.com/api/v4";
+  const get = async (url) => {
+    const res = await fetch(url);
+    if (!res.ok) {
+      if (res.status === 429) throw new Error("GitLab is limiting requests right now. Try again in a minute.");
+      throw new Error(`GitLab answered ${res.status}`);
+    }
+    return res;
+  };
+  // GitLab matches project topics case-sensitively (it has `openEHR`, not
+  // `openehr`), so find every spelling of the topic first.
+  const topics = await (await get(`${api}/topics?search=${encodeURIComponent(topic)}&per_page=100`)).json();
+  const names = topics.map((t) => t.name).filter((n) => n.toLowerCase() === topic);
+  const out = [];
+  for (const name of names) {
+    for (let page = 1; page <= 10; page++) {
+      const res = await get(`${api}/projects?topic=${encodeURIComponent(name)}&per_page=100&page=${page}`);
+      const data = await res.json();
+      for (const r of data) {
+        out.push({
+          host: "gitlab", owner: r.namespace?.full_path ?? r.path_with_namespace.split("/").slice(0, -1).join("/"), repo: r.path,
+          ref: r.default_branch, url: r.web_url, readme: r.readme_url, description: r.description ?? "",
+          topics: r.topics ?? r.tag_list ?? [], stars: r.star_count ?? 0, updated: r.last_activity_at, archived: r.archived,
+        });
+      }
+      if (!res.headers.get("x-next-page")) break;
+    }
+  }
+  return out;
+}
+
+const SEARCH = { github: searchGithub, gitlab: searchGitlab, codeberg: searchCodeberg };
+
 /** Repositories on `host` with any of the topics; a topic whose search fails is reported, the rest kept. */
 async function searchHost(host) {
-  const fn = host === "github" ? searchGithub : searchCodeberg;
+  const fn = SEARCH[host];
   const byId = new Map();
   const errors = [];
   for (const topic of state.topics) {
@@ -98,7 +135,7 @@ async function searchHost(host) {
       // Codeberg answers a throttled search with a 429 that carries no CORS header,
       // so the browser only sees a network error.
       errors.push(e instanceof TypeError
-        ? (host === "codeberg" ? "Codeberg did not answer; it often limits API searches for a few minutes." : "Could not reach GitHub.")
+        ? (host === "codeberg" ? "Codeberg did not answer; it often limits API searches for a few minutes." : `Could not reach ${HOST_LABEL[host]}.`)
         : e.message);
     }
   }
@@ -171,7 +208,7 @@ function render() {
   const q = $("filter").value.trim();
   const host = $("host").value;
   const sort = $("sort").value;
-  const list = [...state.repos.github, ...state.repos.codeberg]
+  const list = HOSTS.flatMap((h) => state.repos[h])
     .filter((r) => (!host || r.host === host) && matches(r, q));
   list.sort((a, b) =>
     sort === "stars" ? b.stars - a.stars || a.repo.localeCompare(b.repo)
@@ -188,12 +225,12 @@ function render() {
         <a class="repo-name" href="${esc(r.url)}" target="_blank" rel="noopener"><span class="owner">${esc(r.owner)} /</span> ${esc(r.repo)}</a>
         <span class="host ${r.host}">${HOST_LABEL[r.host]}</span>
         ${r.archived ? `<span class="chip">archived</span>` : ""}
-        <span class="repo-meta"><a href="${esc(r.url)}#readme" target="_blank" rel="noopener">README</a> · ★ ${r.stars} · updated ${esc(relTime(r.updated))}</span>
+        <span class="repo-meta"><a href="${esc(r.readme ?? `${r.url}#readme`)}" target="_blank" rel="noopener">README</a> · ★ ${r.stars} · updated ${esc(relTime(r.updated))}</span>
       </div>
       ${r.description.trim()
         ? `<p class="repo-desc">${esc(r.description)}</p>`
         : `<p class="repo-desc missing">No description on ${HOST_LABEL[r.host]}.</p>`}
-      <div class="topics">${r.topics.map((t) => `<button type="button" class="${state.topics.includes(t) ? "searched" : ""}" data-topic="${esc(t)}" title="Filter by ${esc(t)}">${esc(t)}</button>`).join("")}</div>
+      <div class="topics">${r.topics.map((t) => `<button type="button" class="${state.topics.includes(t.toLowerCase()) ? "searched" : ""}" data-topic="${esc(t)}" title="Filter by ${esc(t)}">${esc(t)}</button>`).join("")}</div>
       <details data-files><summary>Templates and archetypes</summary><div class="files-body"><p class="files-note">Listing…</p></div></details>
     </article>`).join("");
   for (const el of $("results").querySelectorAll("details[data-files]")) {
@@ -203,14 +240,14 @@ function render() {
 
 // ---------- Rendering: files in a repository ----------
 
-const repoById = (id) => [...state.repos.github, ...state.repos.codeberg].find((r) => repoId(r) === id);
+const repoById = (id) => HOSTS.flatMap((h) => state.repos[h]).find((r) => repoId(r) === id);
 const baseName = (p) => p.split("/").pop().replace(/\.(adls?|oet|opt|t\.json)$/i, "");
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 function fileRow(r, path) {
   const view = viewUrlFor(r, path);
   const rm = fileGroup(path) === "archetype" ? rmTypeOf(path) : undefined;
-  return `<li data-src="${esc(resolveSourceUrl(view).fetchUrl)}" data-path="${esc(path)}">
+  return `<li data-src="${esc(resolveSourceUrl(view).fetchUrl)}" data-path="${esc(path)}" data-host="${r.host}">
     <div class="f-head">
       <a class="f-name" href="./?url=${encodeURIComponent(view)}">${esc(baseName(path))}</a>
       ${rm ? `<span class="f-rm">${esc(rm)}</span>` : ""}
@@ -234,6 +271,10 @@ async function showFiles(details) {
   details.dataset.loaded = "1";
   const body = details.querySelector(".files-body");
   const r = repoById(details.closest(".repo").dataset.id);
+  if (!r.ref) {
+    body.innerHTML = `<p class="files-note">This repository is empty.</p>`;
+    return;
+  }
   try {
     const paths = await listRepoPaths({ host: r.host, owner: r.owner, repo: r.repo, ref: r.ref });
     if (!paths.length) {
@@ -277,24 +318,42 @@ function pump() {
   }
 }
 
+// When a host answers 429, stop reading files from it for a while instead of
+// adding to the limit (GitLab then blocks the whole network for up to an hour).
+const pausedUntil = {};
+const PAUSE_MS = 10 * 60 * 1000;
+const pausedNote = (host) => `Description paused: ${HOST_LABEL[host]} is limiting requests from your network. Reopen the list later to try again.`;
+
 async function describe(li) {
-  const { src, path } = li.dataset;
+  const { src, path, host } = li.dataset;
   const key = `oc-sum:${LANG}:${src}`;
   let sum = cached(key);
-  if (!sum) {
+  if (!sum && Date.now() < (pausedUntil[host] ?? 0)) {
+    sum = { paused: true };
+  } else if (!sum) {
     try {
       const res = await fetch(src);
-      if (!res.ok) throw new Error(`${res.status}`);
-      sum = summarise(path, await res.text(), LANG);
-      store(key, sum);
+      if (res.status === 429) {
+        pausedUntil[host] = Date.now() + PAUSE_MS;
+        sum = { paused: true };
+      } else {
+        if (!res.ok) throw new Error(`${res.status}`);
+        sum = summarise(path, await res.text(), LANG);
+        store(key, sum);
+      }
     } catch {
       sum = { failed: true };
     }
   }
   const desc = li.querySelector(".f-desc");
   desc.classList.remove("pending");
-  desc.textContent = sum.failed ? "Could not read the file." : sum.description ?? "No description.";
-  desc.classList.toggle("missing", !!sum.failed || !sum.description);
+  desc.textContent = sum.paused ? pausedNote(host) : sum.failed ? "Could not read the file." : sum.description ?? "No description.";
+  desc.classList.toggle("missing", !!(sum.paused || sum.failed) || !sum.description);
+  if (sum.paused) {
+    // Let the row try again the next time the list is opened.
+    li.closest("details")?.removeAttribute("data-loaded");
+    return;
+  }
   if (sum.name) {
     const a = li.querySelector(".f-name");
     if (sum.name !== a.textContent) {
@@ -325,7 +384,7 @@ function setTopics(topics) {
   state.topics = topics;
   $("topic").value = topics.join(", ");
   renderTopicLinks();
-  state.repos = { github: [], codeberg: [] };
+  state.repos = emptyRepos();
   for (const h of HOSTS) load(h);
 }
 

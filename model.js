@@ -3,7 +3,7 @@
 // coded values, slots) plus the archetype's metadata.
 // No DOM here, so it runs in the browser and in Node alike.
 
-import { OPENEHR_TERMS } from "./openehr-terminology.js?v=2026-12-09.25";
+import { OPENEHR_TERMS } from "./openehr-terminology.js?v=2026-12-09.26";
 /** RM structures that add nesting but no clinical meaning: their items are lifted up. */
 const STRUCTURAL = new Set(["ITEM_TREE", "ITEM_LIST", "ITEM_SINGLE", "ITEM_TABLE", "HISTORY"]);
 
@@ -819,7 +819,7 @@ export function toMarkdown(tree, meta) {
 // ---------- Source URLs ----------
 
 /**
- * Turn a GitHub/Codeberg page link into a URL a browser may fetch (CORS-enabled).
+ * Turn a GitHub/GitLab/Codeberg page link into a URL a browser may fetch (CORS-enabled).
  * Returns { fetchUrl, viewUrl, host, owner, repo, ref, path }.
  * Note: a ref that contains "/" cannot be told apart from the path in blob links;
  * the first segment is taken as the ref.
@@ -851,7 +851,30 @@ export function resolveSourceUrl(input) {
       viewUrl: `https://codeberg.org/${owner}/${repo}/src/${parts[3]}/${ref}/${encPath(path)}`,
     };
   }
+  if (u.hostname === "gitlab.com") {
+    // gitlab.com/<group>[/<subgroup>…]/<project>/-/blob|raw/<ref>/<path>
+    const dash = parts.indexOf("-");
+    if (dash >= 2 && (parts[dash + 1] === "blob" || parts[dash + 1] === "raw") && parts.length >= dash + 4) {
+      const owner = parts.slice(0, dash - 1).join("/");
+      const repo = parts[dash - 1];
+      const ref = parts[dash + 2];
+      const path = parts.slice(dash + 3).join("/");
+      return {
+        host: "gitlab", owner, repo, ref, path,
+        // The plain /-/raw/ URLs send no CORS header; the API's raw endpoint does.
+        fetchUrl: gitlabRawUrl(owner, repo, ref, path),
+        viewUrl: `https://gitlab.com/${owner}/${repo}/-/blob/${ref}/${encPath(path)}`,
+      };
+    }
+  }
   return { fetchUrl: s, viewUrl: s };
 }
 
 const encPath = (p) => p.split("/").map(encodeURIComponent).join("/");
+
+/** GitLab API id of a project: its full path, URL-encoded. */
+export const gitlabProjectId = (owner, repo) => encodeURIComponent(`${owner}/${repo}`);
+
+/** CORS-enabled URL of a file's contents on gitlab.com. */
+export const gitlabRawUrl = (owner, repo, ref, path) =>
+  `https://gitlab.com/api/v4/projects/${gitlabProjectId(owner, repo)}/repository/files/${encodeURIComponent(path)}/raw?ref=${encodeURIComponent(ref)}`;
