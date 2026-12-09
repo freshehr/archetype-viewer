@@ -80,6 +80,11 @@ browsers block ES modules from `file://`.)
 
 Any static host (Codeberg Pages, Netlify, Cloudflare Pages, S3) works the same way.
 
+## Licence
+
+Apache License 2.0, see [LICENSE](LICENSE). The bundled ehrtslib parser is also
+Apache-2.0 ([vendor/ehrtslib-LICENSE](vendor/ehrtslib-LICENSE)).
+
 ## Updating ehrtslib
 
 Download `ehrtslib-<version>-parser.min.js` from the
