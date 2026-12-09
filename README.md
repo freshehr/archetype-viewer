@@ -20,11 +20,14 @@ Example:
 - **Header:** concept name and description, archetype id, lifecycle state, author,
   a link back to the source, and a fold-out with purpose, use, misuse, keywords,
   references, translations and licence.
-- **Tree:** RM attribute groups (data, state, protocol, activities …), then each
-  element with its occurrences, data types (colour-coded), description, local coded
-  values, quantity units/ranges, other primitive constraints, slot includes/excludes,
-  and ACTION pathway steps with their ISM state. *Paths* shows each node's path
-  and puts the code before each coded value (`at0004::Normal`), in the mind map too.
+- **Tree:** laid out like [wt2xt](https://github.com/freshehr/wt2xt)'s AsciiDoc/HTML
+  output. Each entry archetype is a section (name, archetype id, description) with a
+  *Data item | Description | Allowed values* table; clusters and RM attribute groups
+  (data, state, protocol …) are heading rows that fold. Data items show occurrences
+  and data types (colour-coded); allowed values list coded values, quantity
+  units/ranges, other constraints and slot includes/excludes. *Paths* shows each
+  node's path and puts the code before each coded value (`at0004::Normal`), in the
+  mind map too.
 - **Mind map:** the same tree drawn with [Markmap](https://markmap.js.org). Hover a
   node to see its description; each value set (and each slot's allowed archetypes)
   is drawn as one boxed node. It can copy the outline as Markdown (for Markmap,

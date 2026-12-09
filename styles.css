@@ -105,26 +105,40 @@ main { flex: 1; width: 100%; max-width: 1100px; margin: 0 auto; padding: 24px 20
 .toolbar label { display: inline-flex; gap: 5px; align-items: center; color: var(--muted); }
 .toolbar button { padding: 4px 10px; font-size: 13px; }
 
-/* Tree */
-.tree ul.nodes { list-style: none; margin: 0; padding: 0; }
-.tree ul.nodes ul.nodes { margin-left: 11px; padding-left: 16px; border-left: 1px solid var(--line); }
-.tree li { margin: 0; padding: 5px 0; }
+/* Tree (laid out like wt2xt's AsciiDoc/HTML: sections + Data item | Description | Allowed values) */
+.tree { font-size: 14px; }
+.tree details.section { margin: 18px 0 6px; }
+.tree details.section > details.section { margin-left: 0; }
 .tree summary { cursor: pointer; list-style: none; }
 .tree summary::-webkit-details-marker { display: none; }
-.tree summary::before {
+.tree .sec-title { display: inline; margin: 0; font-size: 19px; }
+.tree h4.sec-title, .tree h5.sec-title, .tree h6.sec-title { font-size: 16.5px; }
+.tree summary::before, .tree .twisty::before {
   content: ""; display: inline-block; width: 0; height: 0; margin: 0 8px 2px 0;
   border-left: 5px solid var(--muted); border-top: 4px solid transparent; border-bottom: 4px solid transparent;
-  transition: transform .15s; vertical-align: middle;
+  transition: transform .15s; vertical-align: middle; transform: rotate(90deg);
 }
-.tree details[open] > summary::before { transform: rotate(90deg); }
-.tree .leaf { padding-left: 13px; }
-.tree summary, .tree .leaf { display: block; }
+.tree details:not([open]) > summary::before, .tree tr.closed .twisty::before { transform: none; }
+.tree .sec-id { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
+.tree .sec-desc { margin: 6px 0 10px; max-width: 90ch; }
+
+.tree .table-wrap { overflow-x: auto; margin: 8px 0 4px; }
+.tree table.items { width: 100%; border-collapse: collapse; table-layout: fixed; background: var(--panel); }
+.tree col.c-item { width: 34%; } .tree col.c-desc { width: 33%; } .tree col.c-vals { width: 33%; }
+.tree th { text-align: left; font-weight: 600; font-size: 13px; padding: 7px 10px; background: var(--faint); border: 1px solid var(--line); }
+.tree td { vertical-align: top; padding: 7px 10px; border: 1px solid var(--line); overflow-wrap: anywhere; }
+.tree td p { margin: 0 0 6px; } .tree td p:last-child { margin-bottom: 0; }
+.tree tr.hrow td { background: var(--faint); cursor: pointer; }
+.tree tr.hrow .name { font-weight: 650; }
+.tree tr.hrow.grp .name { font-weight: 500; font-style: italic; color: var(--muted); text-transform: capitalize; }
+.tree tr.hrow .hdesc { color: var(--muted); font-size: 13px; margin: 3px 0 0 13px; }
+.tree tr.hrow .path { margin-left: 13px; }
 .tree .name { font-weight: 600; }
-.tree .group > details > summary .name { font-weight: 500; font-style: italic; color: var(--muted); text-transform: capitalize; }
-.tree .occ { font-family: var(--mono); font-size: 12px; color: var(--muted); margin-left: 6px; }
-.tree .rm { font-size: 12px; color: var(--muted); margin-left: 6px; }
+.tree .occ { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+.tree .types { margin-top: 3px; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.tree .rm { font-size: 12px; color: var(--muted); }
 .tree .dt {
-  display: inline-block; font-size: 12px; line-height: 1.5; padding: 0 7px; border-radius: 4px; margin-left: 6px;
+  display: inline-block; font-size: 12px; line-height: 1.5; padding: 0 7px; border-radius: 4px;
   background: var(--other-c); color: var(--other-i);
 }
 .dt[data-family=text]     { background: var(--text-c);  color: var(--text-i); }
@@ -132,19 +146,19 @@ main { flex: 1; width: 100%; max-width: 1100px; margin: 0 auto; padding: 24px 20
 .dt[data-family=quantity] { background: var(--qty-c);   color: var(--qty-i); }
 .dt[data-family=time]     { background: var(--time-c);  color: var(--time-i); }
 .dt[data-family=slot]     { background: var(--slot-c);  color: var(--slot-i); }
-
-.tree .desc, .tree .constraint, .tree .codes, .tree .path { margin: 2px 0 0 13px; font-size: 13.5px; max-width: 80ch; }
-.tree .desc { color: var(--muted); }
-.tree .comment { font-style: italic; }
+.tree .comment { color: var(--muted); }
+.tree .constraint { font-size: 13px; }
 .tree .constraint .k { color: var(--muted); }
-.tree .constraint code { background: var(--slot-c); color: var(--slot-i); padding: 0 5px; border-radius: 4px; margin-right: 4px; }
-.tree .codes { padding-left: 22px; }
-.tree .codes li { padding: 1px 0; }
-.tree .codes .cdesc { color: var(--muted); }
-.tree .path { display: none; color: var(--muted); }
+.tree .constraint code { background: var(--slot-c); color: var(--slot-i); padding: 0 5px; border-radius: 4px; }
+.tree ul.codes { margin: 0 0 6px; padding-left: 18px; }
+.tree ul.codes li { padding: 1px 0; }
+.tree .path { display: none; color: var(--muted); font-size: 12px; margin-top: 4px; }
+.tree .path code { font-size: 11.5px; overflow-wrap: anywhere; }
 .tree.show-paths .path { display: block; }
-.tree.no-desc .desc, .tree.no-desc .cdesc { display: none; }
-.tree .group { padding-top: 10px; }
+.tree.no-desc .c-desc, .tree.no-desc .hdesc, .tree.no-desc .sec-desc { display: none; }
+.tree.no-desc col.c-item { width: 50%; } .tree.no-desc col.c-vals { width: 50%; }
+.tree tr.is-hidden .name { opacity: .6; font-style: italic; }
+.tree tr.is-context .name { color: var(--muted); }
 
 /* Mind map */
 .mindmap { height: calc(100vh - 230px); min-height: 420px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
@@ -177,8 +191,6 @@ footer { text-align: center; padding: 16px; font-size: 12px; color: var(--muted)
 .flag { font-size: 11px; padding: 1px 6px; border-radius: 4px; background: var(--faint); color: var(--muted); }
 .flag.missing { background: #fbe9e0; color: #a3471c; }
 @media (prefers-color-scheme: dark) { .flag.missing { background: #3a2418; color: #f0b090; } .files li.missing { color: #f0b090; } }
-.is-hidden > .leaf .name, .is-hidden > details > summary .name { opacity: .6; font-style: italic; }
-.is-context > .leaf .name, .is-context > details > summary .name { color: var(--muted); }
 
 /* ---------- Mind map: labels, boxed code lists, tooltip ---------- */
 .mindmap { position: relative; }
@@ -207,3 +219,5 @@ footer { text-align: center; padding: 16px; font-size: 12px; color: var(--muted)
 .tree.show-paths .ccode { display: inline; }
 .mm-ccode { font-family: var(--mono); font-size: .9em; opacity: .7; }
 
+.tree .flag, .tree .rm, .tree .arch { margin-left: 6px; }
+.tree .types .flag, .tree .types .rm, .tree .types .arch { margin-left: 0; }
