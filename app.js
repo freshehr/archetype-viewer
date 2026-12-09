@@ -401,6 +401,17 @@ $("#mm-copy").addEventListener("click", async (e) => {
 });
 wireTooltip();
 
+// Bookmarklet: opens the file page the user is on in this viewer (wherever it is hosted).
+{
+  const base = location.origin + location.pathname;
+  const code = `(()=>{const u=location.href.split('#')[0];` +
+    `if(!/\\.(adls?|oet|opt|json|xml)(\\?|$)/i.test(u)){alert('Open an archetype or template file on GitHub or Codeberg first.');return}` +
+    `const v='${base}?url='+encodeURIComponent(u);window.open(v,'_blank')||(location.href=v)})()`;
+  const a = $("#bookmarklet");
+  a.href = `javascript:${encodeURIComponent(code)}`;
+  a.addEventListener("click", (e) => { e.preventDefault(); alert("Drag this button to your bookmarks bar, then click it on a GitHub or Codeberg file page."); });
+}
+
 // Initial load from the query string.
 const params = new URLSearchParams(location.search);
 state.language = params.get("lang");
