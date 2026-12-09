@@ -32,6 +32,10 @@ Example:
   node's path (AQL, or the web template/FLAT path such as
   `blood_pressure/any_event:0/systolic`: choose under *Paths*) and puts the code before each coded value (`at0004::Normal`), in the
   mind map too.
+- **RM groups:** RM attributes such as *data*, *state*, *protocol*, *description*,
+  *activities* and *ism_transition* show as headings in the tree and mind map, for
+  templates too (the Web Template leaves them out, so they are put back from the paths).
+  Untick *RM groups* to hide them and list their contents directly (`groups=0` in the link).
 - **Term bindings:** SNOMED CT, LOINC and other bindings show as linked codes in the
   *Data item* column under the node they bind (the root archetype's under its id in
   the header). A coded value's bindings sit after it in *Allowed values*, folded behind a
@@ -39,6 +43,12 @@ Example:
   from archetypes (ADL 1.4 and 2), `.oet` templates (through their archetypes),
   `.t.json` templates (their archetypes and the template's own) and `.opt` XML. The
   *Bindings* checkbox hides them (`bindings=0` in the link).
+- **Download files (.zip):** for a template (`.t.json`, `.oet`) or a specialised
+  archetype, a button beside the source link downloads the file with every archetype it
+  needs: the template's archetypes and each specialisation's parents, all the way up,
+  from the file's repository or the openEHR CKM mirror. The zip has `templates/` and
+  `archetypes/` folders and a `FILES.txt` saying where each file came from and what
+  could not be found.
 - **Source:** the original file with line numbers and syntax colours (ADL, JSON and XML).
   For a template, a picker also shows each archetype it used. *Wrap lines*, *Copy* and
   *Open on host* sit beside it; `view=source` in the link opens this tab.

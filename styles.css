@@ -362,4 +362,8 @@ a.bind:hover { text-decoration: underline; }
   .source pre.code .ln::before { color: #5f6873; }
 }
 /* Language and Technical don't change the Source view. */
-.toolbar.is-source > .lang, .toolbar.is-source > label:has(#show-paths), .toolbar.is-source > #path-style-box { display: none; }
+.toolbar.is-source > .lang, .toolbar.is-source > label:has(#show-paths), .toolbar.is-source > label:has(#show-groups), .toolbar.is-source > #path-style-box { display: none; }
+
+/* Download the file set: a small button beside the source link. */
+button.small { font-size: 12px; padding: 2px 9px; }
+#download-set[hidden] { display: none; }

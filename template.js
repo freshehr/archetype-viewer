@@ -4,8 +4,8 @@
 // same repository (and, failing that, from the openEHR CKM mirror) and the
 // whole set is flattened in the browser with ehrtslib.
 
-import { prepareAdl, toPlain, v, buildMeta, fromWebTemplate, resolveSourceUrl, adlComments, adlArchetypeId, gitlabProjectId, gitlabRawUrl, bindingIndex, parseBinding, mergeBindings } from "./model.js?v=2026-12-09.33";
-import { parseOet, buildOetView, oetMeta } from "./oet.js?v=2026-12-09.33";
+import { prepareAdl, toPlain, v, buildMeta, fromWebTemplate, resolveSourceUrl, adlComments, adlArchetypeId, gitlabProjectId, gitlabRawUrl, bindingIndex, parseBinding, mergeBindings } from "./model.js?v=2026-12-09.36";
+import { parseOet, buildOetView, oetMeta } from "./oet.js?v=2026-12-09.36";
 
 /** Where archetypes not found in the template's own repository are looked up. */
 export const FALLBACK_REPOS = [
@@ -155,6 +155,31 @@ class RepoIndex {
     await this.load();
     return this.lib.parser.resolveClinicalModelRef(ref, this.index, contextDir);
   }
+}
+
+/** The archetype a specialised archetype specialises, if any. */
+export function parentArchetypeId(text) {
+  return /\bspeciali[sz]e\s+(openEHR-[A-Za-z0-9_]+-[A-Za-z0-9_]+\.[A-Za-z0-9_\-]+\.v[\w.\-]+)/.exec(text ?? "")?.[1];
+}
+
+/**
+ * A file and everything it needs: the archetypes a template uses, and the parents of
+ * specialised archetypes, all the way up. Looked for in the file's own repository,
+ * then the openEHR CKM mirror. Returns { files: [{ path, name, text, source, repoLabel }], unresolved, warnings }.
+ */
+export async function collectFileSet(lib, { src, text, localFiles = [], onProgress }) {
+  const repo = src.host && src.owner ? { host: src.host, owner: src.owner, repo: src.repo, ref: src.ref } : null;
+  const root = { path: src.path ?? "file", text, repo };
+  const c = await collectFiles(lib, root, localFiles, onProgress);
+  return {
+    files: c.files.map((f) => ({
+      path: f.path, name: f.path.split("/").pop(), text: f.text, source: f.source,
+      repoLabel: f.repo ? (f.repo.label ?? `${f.repo.owner}/${f.repo.repo}`) : "local file",
+      url: f.repo ? viewUrlFor(f.repo, f.path) : null,
+    })),
+    unresolved: c.unresolved,
+    warnings: quiet(c.warnings),
+  };
 }
 
 /**

@@ -3,7 +3,7 @@
 // coded values, slots) plus the archetype's metadata.
 // No DOM here, so it runs in the browser and in Node alike.
 
-import { OPENEHR_TERMS } from "./openehr-terminology.js?v=2026-12-09.33";
+import { OPENEHR_TERMS } from "./openehr-terminology.js?v=2026-12-09.36";
 /** RM structures that add nesting but no clinical meaning: their items are lifted up. */
 const STRUCTURAL = new Set(["ITEM_TREE", "ITEM_LIST", "ITEM_SINGLE", "ITEM_TABLE", "HISTORY"]);
 
@@ -820,11 +820,48 @@ export function fromWebTemplate(wt, { language, showContext = false, ordinalsFor
       // A choice of data types: the children are the alternatives.
       node.dataTypes.push(...kids.map((c) => wtDataType(c, lang, ordinalsFor)));
     } else {
-      node.children = kids.map((c) => conv(c, wtPath));
+      node.children = groupByRmAttribute(n, kids.map((c) => conv(c, wtPath)));
     }
     return node;
   };
   return conv(wt.tree);
+}
+
+const ENTRY_RM = /^(OBSERVATION|EVALUATION|INSTRUCTION|ACTION|ADMIN_ENTRY|GENERIC_ENTRY)$/;
+
+/**
+ * The Web Template drops the RM attributes between an entry and its content (data,
+ * state, protocol, activities, description, ism_transition). Put them back as group
+ * nodes, as the archetype view does, from each child's path: every attribute under an
+ * entry, and `state` under an event. RM context fields (time, subject …) stay as they are.
+ */
+function groupByRmAttribute(wtNode, children) {
+  const isEntry = ENTRY_RM.test(wtNode.rmType ?? "");
+  const isEvent = /EVENT$/.test(wtNode.rmType ?? "") && wtNode.rmType !== "EVENT_CONTEXT";
+  if (!isEntry && !isEvent) return children;
+  const base = (wtNode.aqlPath ?? "").replace(/\/$/, "");
+  const attrOf = (c) => {
+    if (c.context || !c.path?.startsWith(`${base}/`)) return undefined;
+    const rest = c.path.slice(base.length);
+    // An event the Web Template left out: its state still belongs under "state".
+    if (isEntry && /^\/data(\[[^\]]*\])?\/events(\[[^\]]*\])?\/state\b/.test(rest)) return "state";
+    const name = /^\/([a-z_]+)/.exec(rest)?.[1];
+    return isEntry || name === "state" ? name : undefined;
+  };
+  const out = [];
+  const groups = new Map();
+  for (const c of children) {
+    const name = attrOf(c);
+    if (!name) { out.push(c); continue; }
+    let g = groups.get(name);
+    if (!g) {
+      g = { group: true, label: name, rmType: "attribute", path: `${base}/${name}`, dataTypes: [], children: [] };
+      groups.set(name, g);
+      out.push(g);
+    }
+    g.children.push(c);
+  }
+  return out;
 }
 
 // ---------- Mind map ----------

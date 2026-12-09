@@ -7,8 +7,8 @@
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="assets/favicon.png" type="image/png" sizes="100x100">
 <link rel="apple-touch-icon" href="assets/favicon.png">
-<link rel="stylesheet" href="styles.css?v=2026-12-09.33">
-<script type="module" src="app.js?v=2026-12-09.33"></script>
+<link rel="stylesheet" href="styles.css?v=2026-12-09.36">
+<script type="module" src="app.js?v=2026-12-09.36"></script>
 </head>
 <body>
 <header class="bar">
@@ -75,6 +75,7 @@
       <div class="sub">
         <code id="archetype-id"></code>
         <a id="source-link" target="_blank" rel="noopener">source</a>
+        <button id="download-set" class="ghost small" hidden>Download files (.zip)</button>
         <span id="author"></span>
       </div>
       <div id="root-bindings"></div>
@@ -98,6 +99,7 @@
       </div>
       <label class="lang">Language <select id="lang"></select></label>
       <label title="Show technical detail: node paths (tree) and the codes of coded values and terms (tree and mind map)"><input type="checkbox" id="show-paths"> Technical</label>
+      <label title="RM attributes such as data, state, protocol and activities, as headings in the tree and mind map"><input type="checkbox" id="show-groups" checked> RM groups</label>
       <label id="path-style-box" hidden title="AQL paths, or the web template (FLAT) paths that compositions use">Paths <select id="path-style"><option value="aql">AQL</option><option value="wt">Web template</option></select></label>
       <span class="spacer"></span>
       <span class="tree-tools">

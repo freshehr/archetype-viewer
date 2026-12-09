@@ -1,8 +1,8 @@
 import * as lib from "./vendor/ehrtslib-0.21.0-parser.min.js";
-import { analyse, resolveSourceUrl, toMindmapData, toMarkdown, splitTerm } from "./model.js?v=2026-12-09.33";
-import { templateKind } from "./template.js?v=2026-12-09.33";
-import { hostIcon } from "./hosts.js?v=2026-12-09.33";
-import { highlight, languageOf, HIGHLIGHT_LIMIT } from "./syntax.js?v=2026-12-09.33";
+import { analyse, resolveSourceUrl, toMindmapData, toMarkdown, splitTerm } from "./model.js?v=2026-12-09.36";
+import { templateKind } from "./template.js?v=2026-12-09.36";
+import { hostIcon } from "./hosts.js?v=2026-12-09.36";
+import { highlight, languageOf, HIGHLIGHT_LIMIT } from "./syntax.js?v=2026-12-09.36";
 
 const MARKMAP_URL = "https://cdn.jsdelivr.net/npm/markmap-view@0.18.13/+esm";
 // The full ehrtslib bundle (template flattening, Web Template) is only loaded for templates.
@@ -11,7 +11,7 @@ const CORE_URL = "./vendor/ehrtslib-0.21.0-core.min.js";
 const KIND_LABEL = { "t.json": "Template · Archetype Designer", oet: "Template · OET", opt: "Operational template" };
 
 const $ = (sel) => document.querySelector(sel);
-const state = { source: null, language: null, view: "tree", doc: null, result: null, mm: null, showContext: false };
+const state = { source: null, language: null, view: "tree", doc: null, result: null, mm: null, showContext: false, showGroups: true };
 
 // ---------- Documents ----------
 
@@ -38,7 +38,7 @@ async function openDocument(text, src, localFiles = []) {
   try {
     if (kind) {
       showStatus("Loading template tools…");
-      const [core, T] = await Promise.all([import(CORE_URL), import("./template.js?v=2026-12-09.33")]);
+      const [core, T] = await Promise.all([import(CORE_URL), import("./template.js?v=2026-12-09.36")]);
       doc = await T.loadTemplate(core, { src, text, localFiles, onProgress: (m) => showStatus(esc(m)) });
     } else {
       doc = archetypeDoc(text);
@@ -48,6 +48,9 @@ async function openDocument(text, src, localFiles = []) {
     return showStatus(`The file could not be read: ${esc(e.message)}`, true);
   }
   state.doc = doc;
+  state.rootText = text;
+  state.localFiles = localFiles;
+  state.fileSet = null;
   // The original files, for the Source tab: the template's own first, then the archetypes it used.
   const name = (src.path ?? "").split("/").pop() || "file";
   state.sources = doc.files?.some((f) => f.text != null)
@@ -91,6 +94,15 @@ async function loadFromFiles(fileList) {
 
 // ---------- Rendering ----------
 
+/**
+ * The tree without its RM attribute groups (data, state, protocol …): their contents
+ * move up to the group's parent. Makes a copy; the document keeps its own tree.
+ */
+function withoutGroups(n) {
+  const kids = (n.children ?? []).flatMap((c) => (c.group ? withoutGroups(c).children : [withoutGroups(c)]));
+  return { ...n, children: kids };
+}
+
 function render() {
   const doc = state.doc;
   if (!doc) return;
@@ -101,6 +113,7 @@ function render() {
     console.error(e);
     return showStatus(`The file could not be read: ${esc(e.message)}`, true);
   }
+  if (r.tree && !state.showGroups) r = { ...r, tree: withoutGroups(r.tree) };
   if (!r.tree) {
     return showStatus(`The parser reported errors:<ul>${(r.errors ?? []).map((x) => `<li>${esc(typeof x === "string" ? x : JSON.stringify(x))}</li>`).join("")}</ul>`, true);
   }
@@ -111,6 +124,7 @@ function render() {
   $("#result").hidden = false;
   $("#ctx-toggle").hidden = !(doc.kind === "t.json" || doc.kind === "opt");
   renderHead(r, doc);
+  renderDownload(doc);
   renderTree(r.tree);
   const nBind = countBindings(r.tree);
   $("#show-bindings").disabled = !nBind;
@@ -497,6 +511,75 @@ function downloadSvg() {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
+// ---------- Download the file set ----------
+
+const PARENT_RE = /\bspeciali[sz]e\s+(openEHR-[A-Za-z0-9_]+-[A-Za-z0-9_]+\.[A-Za-z0-9_\-]+\.v[\w.\-]+)/;
+
+/** Offered for templates that use archetypes, and for specialised archetypes. */
+function renderDownload(doc) {
+  const btn = $("#download-set");
+  const isTemplate = doc.kind === "t.json" || doc.kind === "oet";
+  const parent = !isTemplate && doc.kind === "archetype" ? PARENT_RE.exec(state.rootText ?? "")?.[1] : null;
+  btn.hidden = !isTemplate && !parent;
+  btn.disabled = false;
+  btn.textContent = "Download files (.zip)";
+  btn.title = isTemplate
+    ? "The template and every archetype it uses (and their parents), as a zip"
+    : `This archetype, the archetype it specialises (${parent}) and that one's parents, as a zip`;
+}
+
+async function downloadFileSet() {
+  const btn = $("#download-set");
+  const doc = state.doc;
+  const src = state.source ?? {};
+  btn.disabled = true;
+  btn.textContent = "Collecting files…";
+  try {
+    let set = state.fileSet;
+    if (!set && doc.files?.length && doc.files.every((f) => f.text != null)) {
+      set = { files: doc.files, unresolved: doc.unresolved ?? [] };
+    }
+    if (!set) {
+      const [core, T] = await Promise.all([import(CORE_URL), import("./template.js?v=2026-12-09.36")]);
+      set = await T.collectFileSet(core, { src, text: state.rootText, localFiles: state.localFiles ?? [], onProgress: (m) => (btn.textContent = m) });
+    }
+    state.fileSet = set;
+    btn.textContent = "Zipping…";
+    const { makeZip } = await import("./zip.js?v=2026-12-09.36");
+    const used = new Set();
+    const entries = set.files.map((f) => {
+      const folder = /\.adls?$/i.test(f.name) ? "archetypes" : "templates";
+      let name = `${folder}/${f.name}`;
+      for (let i = 2; used.has(name.toLowerCase()); i++) name = `${folder}/${f.name.replace(/(\.[^.]+)$/, `-${i}$1`)}`;
+      used.add(name.toLowerCase());
+      return { name, text: f.text, f };
+    });
+    const lines = [
+      `Files for ${state.result?.tree?.label ?? src.path ?? "this file"}, collected by openEHR Project Explorer`,
+      `https://freshehr.github.io/openehr-project-explorer/`,
+      `on ${new Date().toISOString().slice(0, 10)}.`,
+      "",
+      ...entries.map((e) => `${e.name}  ←  ${e.f.source === "root" ? "opened file" : e.f.repoLabel}${e.f.url ? `  ${e.f.url}` : ""}`),
+    ];
+    if (set.unresolved?.length) lines.push("", "Not found in the repository or the openEHR CKM mirror:", ...set.unresolved.map((id) => `  ${id}`));
+    const blob = await makeZip([...entries.map(({ name, text }) => ({ name, text })), { name: "FILES.txt", text: `${lines.join("\n")}\n` }]);
+    const base = (src.path ?? "files").split("/").pop().replace(/\.(t\.json|oet|adls?|json)$/i, "");
+    const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: `${base}-files.zip` });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+    btn.textContent = `Downloaded ${entries.length} file${entries.length === 1 ? "" : "s"}${set.unresolved?.length ? ` · ${set.unresolved.length} not found` : ""}`;
+  } catch (e) {
+    console.error(e);
+    btn.textContent = "Download failed";
+    btn.title = e.message;
+  } finally {
+    btn.disabled = false;
+    setTimeout(() => { if (!btn.disabled) btn.textContent = "Download files (.zip)"; }, 4000);
+  }
+}
+
 // ---------- Source ----------
 
 /** The original file, highlighted, with a picker when a template brought in other files. */
@@ -547,6 +630,7 @@ function updateLocation() {
   if ($("#show-paths").checked) p.set("technical", "1");
   if ($("#show-paths").checked && state.pathStyle === "wt") p.set("paths", "wt");
   if (!$("#show-bindings").checked) p.set("bindings", "0");
+  if (!state.showGroups) p.set("groups", "0");
   const qs = p.toString();
   history.replaceState(null, "", qs ? `?${qs}` : location.pathname);
 }
@@ -621,6 +705,7 @@ $("#tree").addEventListener("click", (e) => {
 });
 $("#path-style").addEventListener("change", (e) => { state.pathStyle = e.target.value; render(); updateLocation(); });
 $("#show-ctx").addEventListener("change", (e) => { state.showContext = e.target.checked; render(); });
+$("#show-groups").addEventListener("change", (e) => { state.showGroups = e.target.checked; render(); updateLocation(); });
 $("#expand-all").addEventListener("click", () => {
   document.querySelectorAll("#tree details").forEach((d) => (d.open = true));
   document.querySelectorAll("#tree tr.hrow").forEach((r) => setRowOpen(r, true));
@@ -638,6 +723,7 @@ $("#mm-copy").addEventListener("click", async (e) => {
   const b = e.currentTarget; const t = b.textContent; b.textContent = "Copied"; setTimeout(() => (b.textContent = t), 1200);
 });
 wireTooltip();
+$("#download-set").addEventListener("click", downloadFileSet);
 $("#src-file").addEventListener("change", (e) => { state.sourceIndex = Number(e.target.value); renderSource(); });
 $("#src-wrap").addEventListener("change", (e) => $("#source").classList.toggle("wrap", e.target.checked));
 $("#src-copy").addEventListener("click", async (e) => {
@@ -655,6 +741,8 @@ state.language = params.get("lang");
 state.view = VIEWS.includes(params.get("view")) ? params.get("view") : "tree";
 if (params.get("technical") === "1" || params.get("paths")) { $("#show-paths").checked = true; $("#tree").classList.add("show-paths"); $("#path-style-box").hidden = false; }
 state.pathStyle = params.get("paths") === "wt" ? "wt" : "aql";
+state.showGroups = params.get("groups") !== "0";
+$("#show-groups").checked = state.showGroups;
 if (params.get("bindings") === "0") { $("#show-bindings").checked = false; $("#result").classList.add("no-bindings"); }
 $("#path-style").value = state.pathStyle;
 const initial = params.get("url");
