@@ -1,14 +1,14 @@
 import * as lib from "./vendor/ehrtslib-0.21.0-parser.min.js";
-import { analyse, resolveSourceUrl, toMindmapData, toMarkdown, splitTerm } from "./model.js?v=2026-12-09.36";
-import { templateKind } from "./template.js?v=2026-12-09.36";
-import { hostIcon } from "./hosts.js?v=2026-12-09.36";
-import { highlight, languageOf, HIGHLIGHT_LIMIT } from "./syntax.js?v=2026-12-09.36";
+import { analyse, resolveSourceUrl, toMindmapData, toMarkdown, splitTerm } from "./model.js?v=2026-12-09.42";
+import { templateKind } from "./template.js?v=2026-12-09.42";
+import { hostIcon } from "./hosts.js?v=2026-12-09.42";
+import { highlight, languageOf, HIGHLIGHT_LIMIT } from "./syntax.js?v=2026-12-09.42";
 
 const MARKMAP_URL = "https://cdn.jsdelivr.net/npm/markmap-view@0.18.13/+esm";
 // The full ehrtslib bundle (template flattening, Web Template) is only loaded for templates.
 const CORE_URL = "./vendor/ehrtslib-0.21.0-core.min.js";
 
-const KIND_LABEL = { "t.json": "Template · Archetype Designer", oet: "Template · OET", opt: "Operational template" };
+const KIND_LABEL = { "t.json": "Template · Archetype Designer", oet: "Template · OET", opt: "Operational template", wt: "Web template" };
 
 const $ = (sel) => document.querySelector(sel);
 const state = { source: null, language: null, view: "tree", doc: null, result: null, mm: null, showContext: false, showGroups: true };
@@ -38,7 +38,7 @@ async function openDocument(text, src, localFiles = []) {
   try {
     if (kind) {
       showStatus("Loading template tools…");
-      const [core, T] = await Promise.all([import(CORE_URL), import("./template.js?v=2026-12-09.36")]);
+      const [core, T] = await Promise.all([import(CORE_URL), import("./template.js?v=2026-12-09.42")]);
       doc = await T.loadTemplate(core, { src, text, localFiles, onProgress: (m) => showStatus(esc(m)) });
     } else {
       doc = archetypeDoc(text);
@@ -122,7 +122,7 @@ function render() {
   $("#empty").hidden = true;
   $("#status").hidden = true;
   $("#result").hidden = false;
-  $("#ctx-toggle").hidden = !(doc.kind === "t.json" || doc.kind === "opt");
+  $("#ctx-toggle").hidden = !["t.json", "opt", "wt"].includes(doc.kind);
   renderHead(r, doc);
   renderDownload(doc);
   renderTree(r.tree);
@@ -184,15 +184,19 @@ function renderFiles(doc) {
   const missing = doc.unresolved ?? [];
   box.hidden = !(files.length > 1 || missing.length);
   if (box.hidden) return;
-  box.querySelector("summary").textContent = `Files used (${files.length})${missing.length ? ` · ${missing.length} not found` : ""}`;
+  const opt = doc.kind === "opt" || doc.kind === "wt";
+  box.querySelector("summary").textContent = `Files used (${files.length})${missing.length ? ` · ${missing.length} ${opt ? "archetype sources" : ""} not found`.replace("  ", " ") : ""}`;
   const li = files.map((f) => {
     const viewer = f.url && /\.adls?$/i.test(f.name) ? ` · <a href="?url=${encodeURIComponent(f.url)}">view</a>` : "";
     const name = f.url ? `<a href="${esc(f.url)}" target="_blank" rel="noopener">${esc(f.name)}</a>` : esc(f.name);
     return `<li>${name} <span class="muted">${esc(f.source === "root" ? "template" : f.repoLabel)}</span>${viewer}</li>`;
   });
-  const miss = missing.map((id) => `<li class="missing">${esc(id)} <span class="muted">not found in the repository or the CKM mirror</span></li>`);
+  // An OPT or Web Template already contains its archetypes: their sources only add slot names.
+  const optional = doc.kind === "opt" || doc.kind === "wt";
+  const why = optional ? "source not found (only used to name filled slots)" : "not found in the repository or the CKM mirror";
+  const miss = missing.map((id) => `<li class="missing${optional ? " optional" : ""}">${esc(id)} <span class="muted">${why}</span></li>`);
   box.querySelector("ul").innerHTML = [...li, ...miss].join("");
-  if (missing.length) box.open = true;
+  if (missing.length && !optional) box.open = true;
 }
 
 function renderWarnings(items) {
@@ -220,7 +224,11 @@ const dtLabel = (t) => t.replace(/^DV_/, "").replace(/_/g, " ").toLowerCase().re
 
 const SECTION_RM = /^(COMPOSITION|SECTION|OBSERVATION|EVALUATION|INSTRUCTION|ACTION|ADMIN_ENTRY|GENERIC_ENTRY)$/;
 const rmOf = (n) => n.rmType ?? /^openEHR-EHR-([A-Z_]+)\./.exec(n.archetypeId ?? "")?.[1] ?? "";
-const isSection = (n) => !!n.archetypeId && SECTION_RM.test(rmOf(n));
+const isSection = (n) => (!!n.archetypeId && SECTION_RM.test(rmOf(n))) ||
+  (!!n.slotGroup && (n.children ?? []).some((c) => !!c.archetypeId && SECTION_RM.test(rmOf(c))));
+
+/** A slot heading's lozenge: the slot, and how many archetypes fill it. */
+const slotLozenge = (n) => `<span class="dt" data-family="slot" title="Slot ${esc(n.nodeId ?? "")} · allows ${esc((n.slotGroup?.includes ?? []).join(", "))}">Slot · ${n.slotGroup.count} alternatives</span>`;
 // "*" is Ocean Template Designer's placeholder; "@ internal @" marks archetype-internal nodes.
 const usefulDesc = (n) => n.description && !/^(\*|@ internal @)$/.test(n.description.trim()) && n.description !== n.label ? n.description : "";
 
@@ -243,9 +251,9 @@ function renderSection(parent, n, level, isRoot = false) {
     det.open = true;
     const h = Math.min(level, 6);
     det.innerHTML = `<summary><h${h} class="sec-title"><span class="name">${esc(n.label)}</span>` +
-      `${n.occurrences ? ` <span class="occ">[${esc(n.occurrences)}]</span>` : ""}${flags(n)}</h${h}></summary>` +
-      `<p class="sec-id"><code>${esc(rmOf(n))}: <em>${esc(n.archetypeId)}</em></code>` +
-      `${n.renamedFrom ? ` <span class="muted">archetype name: ${esc(n.renamedFrom)}</span>` : ""}</p>` +
+      `${n.occurrences ? ` <span class="occ">[${esc(n.occurrences)}]</span>` : ""}${n.slotGroup ? ` ${slotLozenge(n)}` : ""}${flags(n)}</h${h}></summary>` +
+      `${n.slotGroup ? "" : `<p class="sec-id"><code>${esc(rmOf(n))}: <em>${esc(n.archetypeId)}</em></code>`}` +
+      `${n.renamedFrom ? ` <span class="muted">archetype name: ${esc(n.renamedFrom)}</span>` : ""}${n.slotGroup ? "" : "</p>"}` +
       `${bindingsHtml(n.bindings)}` +
       `${usefulDesc(n) ? `<p class="sec-desc">${esc(usefulDesc(n))}</p>` : ""}${n.comment ? `<div class="sec-desc">${commentHtml(n)}</div>` : ""}` +
       `${pathHtml(n, "p")}`;
@@ -345,12 +353,12 @@ const CLUSTER_LOZENGE = `<span class="dt" data-family="cluster" title="CLUSTER">
 
 function headerRow(n, depth) {
   const tr = document.createElement("tr");
-  tr.className = `hrow${n.group ? " grp" : ""}${n.hidden ? " is-hidden" : ""}`;
+  tr.className = `hrow${n.group ? " grp" : ""}${n.slotGroup ? " slotgrp" : ""}${n.hidden ? " is-hidden" : ""}`;
   tr.dataset.depth = depth;
-  const kind = n.group ? "" : (rmOf(n) || "").replace(/_/g, " ").toLowerCase();
+  const kind = n.group || n.slotGroup ? "" : (rmOf(n) || "").replace(/_/g, " ").toLowerCase();
   tr.innerHTML = `<td colspan="3" ${indent(depth)}><span class="twisty"></span><span class="name">${esc(n.label)}</span>` +
     `${n.occurrences && !n.group ? ` <span class="occ">[${esc(n.occurrences)}]</span>` : ""}` +
-    `${kind === "cluster" ? ` ${CLUSTER_LOZENGE}` : kind ? ` <span class="rm">${esc(kind)}</span>` : ""}` +
+    `${n.slotGroup ? ` ${slotLozenge(n)}` : kind === "cluster" ? ` ${CLUSTER_LOZENGE}` : kind ? ` <span class="rm">${esc(kind)}</span>` : ""}` +
     `${n.archetypeId ? ` <span class="arch">${esc(n.archetypeId)}</span>` : ""}${flags(n)}` +
     `${bindingsHtml(n.bindings)}` +
     `${!n.group && usefulDesc(n) ? `<div class="hdesc">${esc(usefulDesc(n))}</div>` : ""}` +
@@ -446,7 +454,10 @@ async function renderMindmap() {
     return;
   }
   const { Markmap, deriveOptions } = markmapModule;
-  const data = toMindmapData(state.result.tree, { showValues: $("#mm-values").checked, showCodes: $("#show-paths").checked });
+  const data = toMindmapData(state.result.tree, {
+    showValues: $("#mm-values").checked, showCodes: $("#show-paths").checked,
+    showOccurrences: $("#mm-occ").checked, showTypes: $("#mm-types").checked, showArchetypeIds: $("#mm-arch").checked,
+  });
   if (!state.mm) {
     svg.innerHTML = "";
     state.mm = Markmap.create(svg, deriveOptions({ initialExpandLevel: -1, spacingVertical: 6, paddingX: 10, duration: 300, maxWidth: 320, color: ["#9aa3ad"] }), data);
@@ -518,7 +529,7 @@ const PARENT_RE = /\bspeciali[sz]e\s+(openEHR-[A-Za-z0-9_]+-[A-Za-z0-9_]+\.[A-Za
 /** Offered for templates that use archetypes, and for specialised archetypes. */
 function renderDownload(doc) {
   const btn = $("#download-set");
-  const isTemplate = doc.kind === "t.json" || doc.kind === "oet";
+  const isTemplate = ["t.json", "oet", "opt", "wt"].includes(doc.kind);
   const parent = !isTemplate && doc.kind === "archetype" ? PARENT_RE.exec(state.rootText ?? "")?.[1] : null;
   btn.hidden = !isTemplate && !parent;
   btn.disabled = false;
@@ -540,12 +551,12 @@ async function downloadFileSet() {
       set = { files: doc.files, unresolved: doc.unresolved ?? [] };
     }
     if (!set) {
-      const [core, T] = await Promise.all([import(CORE_URL), import("./template.js?v=2026-12-09.36")]);
+      const [core, T] = await Promise.all([import(CORE_URL), import("./template.js?v=2026-12-09.42")]);
       set = await T.collectFileSet(core, { src, text: state.rootText, localFiles: state.localFiles ?? [], onProgress: (m) => (btn.textContent = m) });
     }
     state.fileSet = set;
     btn.textContent = "Zipping…";
-    const { makeZip } = await import("./zip.js?v=2026-12-09.36");
+    const { makeZip } = await import("./zip.js?v=2026-12-09.42");
     const used = new Set();
     const entries = set.files.map((f) => {
       const folder = /\.adls?$/i.test(f.name) ? "archetypes" : "templates";
@@ -716,7 +727,7 @@ $("#collapse-all").addEventListener("click", () => {
   document.querySelectorAll("#tree tr.hrow[data-depth='0']").forEach((r) => setRowOpen(r, false));
 });
 $("#mm-fit").addEventListener("click", () => fitSoon());
-$("#mm-values").addEventListener("change", () => renderMindmap());
+for (const id of ["#mm-values", "#mm-occ", "#mm-types", "#mm-arch"]) $(id).addEventListener("change", () => renderMindmap());
 $("#mm-svg").addEventListener("click", downloadSvg);
 $("#mm-copy").addEventListener("click", async (e) => {
   await navigator.clipboard.writeText(toMarkdown(state.result.tree, state.result.meta));

@@ -4,8 +4,8 @@
 // same repository (and, failing that, from the openEHR CKM mirror) and the
 // whole set is flattened in the browser with ehrtslib.
 
-import { prepareAdl, toPlain, v, buildMeta, fromWebTemplate, resolveSourceUrl, adlComments, adlArchetypeId, gitlabProjectId, gitlabRawUrl, bindingIndex, parseBinding, mergeBindings } from "./model.js?v=2026-12-09.36";
-import { parseOet, buildOetView, oetMeta } from "./oet.js?v=2026-12-09.36";
+import { prepareAdl, toPlain, v, buildMeta, fromWebTemplate, resolveSourceUrl, adlComments, adlArchetypeId, gitlabProjectId, gitlabRawUrl, bindingIndex, parseBinding, mergeBindings, archetypeSlots, TermLookup } from "./model.js?v=2026-12-09.42";
+import { parseOet, buildOetView, oetMeta } from "./oet.js?v=2026-12-09.42";
 
 /** Where archetypes not found in the template's own repository are looked up. */
 export const FALLBACK_REPOS = [
@@ -34,6 +34,8 @@ export function templateKind(path, text) {
   if (p.endsWith(".opt")) return "opt";
   if (p.endsWith(".adl") || p.endsWith(".adls")) return null;
   const t = String(text ?? "").trimStart().slice(0, 4000);
+  // A Web Template (EHRbase / Better): templateId, defaultLanguage and a "tree" of nodes.
+  if (t.startsWith("{") && /"tree"\s*:/.test(t) && /"defaultLanguage"/.test(t)) return "wt";
   if (t.startsWith("{") && /"templateId"|"templateOverlays"|"TEMPLATE"/.test(t)) return "t.json";
   if (t.startsWith("<")) {
     if (/openEHR\/v1\/Template/.test(t)) return "oet";
@@ -83,7 +85,7 @@ async function listRepoPathsUncached(repo) {
     }
     // GitHub allows 60 unauthenticated API calls an hour per network. jsDelivr lists
     // the same files without that limit (its copy of a branch can be a few hours old).
-    const alt = await fetch(`https://data.jsdelivr.com/v1/packages/gh/${repo.owner}/${repo.repo}@${encodeURIComponent(repo.ref)}?structure=flat`);
+    const alt = await fetch(`https://data.jsdelivr.com/v1/packages/gh/${repo.owner}/${repo.repo}@${encodeURIComponent(repo.ref)}?structure=flat`, { signal: AbortSignal.timeout(10_000) }).catch(() => ({ ok: false }));
     if (alt.ok) {
       const json = await alt.json();
       return (json.files ?? []).map((f) => f.name.replace(/^\//, "")).filter((p) => CLINICAL.test(p));
@@ -136,6 +138,17 @@ function dependenciesOf(lib, path, text) {
   if (kind === "oet") {
     return [...new Set([...text.matchAll(/archetype_id="([^"]+)"/g)].map((m) => m[1]))];
   }
+  // An OPT or Web Template carries its archetypes already; their source files are fetched
+  // only for what flattening drops, such as the names of filled slots.
+  if (kind === "opt") {
+    return [...new Set([...text.matchAll(/<archetype_id>\s*<value>([^<]+)<\/value>/g)].map((m) => m[1].trim()))];
+  }
+  if (kind === "wt") {
+    const ids = new Set();
+    const walk = (n) => { if (/^openEHR-/.test(n?.nodeId ?? "")) ids.add(n.nodeId); (n?.children ?? []).forEach(walk); };
+    try { walk(JSON.parse(text).tree); } catch { /* not JSON */ }
+    return [...ids];
+  }
   if (/\.adls?$/i.test(path)) {
     const m = text.match(/\bspeciali[sz]e\s+(openEHR-[A-Za-z0-9_]+-[A-Za-z0-9_]+\.[A-Za-z0-9_\-]+\.v[\w.\-]+)/);
     return m ? [m[1]] : [];
@@ -157,6 +170,39 @@ class RepoIndex {
   }
 }
 
+/**
+ * A link like …/blob/feat/add-mindmap/input/x.json can't say where the branch name ends,
+ * so it is read as branch "feat". If that branch doesn't exist, try "feat/add-mindmap" and
+ * so on (moving path segments into the branch name). Changes `root` in place.
+ */
+async function refineRef(root) {
+  const repo = root.repo;
+  // Commits, version tags and the usual branch names need no check (and no API call).
+  if (!repo || /^([0-9a-f]{40}|v?\d+(\.\d+)*|main|master|develop|development|dev|trunk|gh-pages)$/i.test(repo.ref)) return;
+  const exists = async (ref) => {
+    const e = encodeURIComponent(ref);
+    const url = repo.host === "github" ? `https://api.github.com/repos/${repo.owner}/${repo.repo}/branches/${e}`
+      : repo.host === "codeberg" ? `https://codeberg.org/api/v1/repos/${repo.owner}/${repo.repo}/branches/${e}`
+      : repo.host === "gitlab" ? `https://gitlab.com/api/v4/projects/${gitlabProjectId(repo.owner, repo.repo)}/repository/branches/${e}`
+      : null;
+    if (!url) return true;
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
+      return res.status === 404 ? false : true; // rate limits and errors: leave the link as it is
+    } catch { return true; }
+  };
+  const segs = root.path.split("/");
+  if (segs.length < 2 || await exists(repo.ref)) return;
+  for (let k = 1; k < Math.min(segs.length, 4); k++) {
+    const ref = [repo.ref, ...segs.slice(0, k)].join("/");
+    if (await exists(ref)) {
+      root.repo = { ...repo, ref };
+      root.path = segs.slice(k).join("/");
+      return;
+    }
+  }
+}
+
 /** The archetype a specialised archetype specialises, if any. */
 export function parentArchetypeId(text) {
   return /\bspeciali[sz]e\s+(openEHR-[A-Za-z0-9_]+-[A-Za-z0-9_]+\.[A-Za-z0-9_\-]+\.v[\w.\-]+)/.exec(text ?? "")?.[1];
@@ -170,6 +216,7 @@ export function parentArchetypeId(text) {
 export async function collectFileSet(lib, { src, text, localFiles = [], onProgress }) {
   const repo = src.host && src.owner ? { host: src.host, owner: src.owner, repo: src.repo, ref: src.ref } : null;
   const root = { path: src.path ?? "file", text, repo };
+  await refineRef(root);
   const c = await collectFiles(lib, root, localFiles, onProgress);
   return {
     files: c.files.map((f) => ({
@@ -507,6 +554,107 @@ const archetypePath = (p) => {
   return at < 0 ? normPath(p) : `/${segs.slice(at + 1).join("/")}`.replace(/\/$/, "") || "/";
 };
 
+// ---------- Slot groups ----------
+// Adapted from FilesetToMarkmap.py in openehr-ig-medication-management
+// (https://github.com/syntaric/openehr-ig-medication-management, Apache-2.0):
+// a template is flattened, which drops a filled ARCHETYPE_SLOT and leaves the archetypes
+// filling it as plain siblings, without the slot's name. The source archetypes still
+// declare their slots, so each filler is matched to the slot at its position whose
+// include/exclude patterns its archetype id satisfies, and fillers of the same slot are
+// grouped under a heading named after it. Here ehrtslib parses the archetypes, which gives
+// each slot's exact path, in place of the script's own ADL scanning.
+
+/**
+ * Slots by archetype: scope → [{ path, code, attribute, includes, excludes, occurrences, ontology }].
+ * From the archetype files a template was built from (.t.json, .oet, and an .opt's archetypes).
+ */
+function slotIndexFor(lib, kind, files, text) {
+  const idx = new Map();
+  for (const f of files) {
+    if (!/\.adls?$/i.test(f.path)) continue;
+    try {
+      const r = lib.parser.parseAdl(prepareAdl(f.text));
+      const arch = r?.archetype ? toPlain(r.archetype) : undefined;
+      if (!arch?.definition) continue;
+      const slots = archetypeSlots(arch.definition);
+      if (!slots.length) continue;
+      const ontology = arch.ontology ?? arch.terminology;
+      const langs = Object.keys(ontology?.term_definitions ?? {});
+      const id = scopeKey(adlArchetypeId(f.text) ?? /([^/]+)\.adls?$/i.exec(f.path)?.[1]);
+      idx.set(id, slots.map((x) => ({ ...x, ontology, langs })));
+    } catch { /* unreadable archetype: no slot groups inside it */ }
+  }
+  const resolve = overlayResolver(kind, text, (id) => idx.has(id));
+  return (scope) => idx.get(scopeKey(scope)) ?? idx.get(resolve(scope)) ?? [];
+}
+
+const safeRegex = (src) => { try { return new RegExp(`^(?:${src})$`); } catch { return null; } };
+
+/** Where an archetype filling a slot sits in the archetype around it: { attribute, code? }. */
+function fillerPosition(path) {
+  let p = normPath(path).replace(/\[openEHR-[^\]]+\]$/, "");
+  const code = /\[((?:at|id)[0-9.]+)\]$/.exec(p)?.[1];
+  if (code) p = p.slice(0, -code.length - 2);
+  return { attribute: archetypePath(p), code };
+}
+
+/** The slot an archetype root fills, among those of the archetype around it. */
+function slotFilled(slots, child) {
+  if (!slots.length || !child.archetypeId) return undefined;
+  const { attribute, code } = fillerPosition(child.path ?? "");
+  const here = slots.filter((x) => normPath(x.attribute) === attribute);
+  if (code) return here.find((x) => x.code === code) ?? slots.find((x) => x.code === code);
+  const ok = (x) => x.includes.some((p) => safeRegex(p)?.test(child.archetypeId)) && !x.excludes.some((p) => safeRegex(p)?.test(child.archetypeId));
+  // A specific slot before a wide-open one (archetype_id matches {/.*/}).
+  const open = (x) => x.includes.every((p) => /^\.\*$/.test(p));
+  return here.filter((x) => !open(x)).find(ok) ?? here.filter(open).find(ok);
+}
+
+/**
+ * Group the archetypes filling the same slot under a heading named after the slot,
+ * when two or more fill it (one filler already stands for its slot).
+ */
+export function addSlotGroups(tree, slotsFor, lang) {
+  const walk = (n, scope, scopePath) => {
+    const here = n.archetypeId ?? scope;
+    const herePath = n.archetypeId ? (n.path ?? "") : scopePath;
+    const slots = here ? slotsFor(here) : [];
+    if (n.children?.length && !n.slotGroup) {
+      const bySlot = new Map();
+      for (const c of n.children) {
+        const slot = slotFilled(slots, c);
+        if (slot) bySlot.set(slot, [...(bySlot.get(slot) ?? []), c]);
+      }
+      const done = new Set();
+      const out = [];
+      for (const c of n.children) {
+        const entry = [...bySlot].find(([, list]) => list.includes(c));
+        if (!entry || entry[1].length < 2) { out.push(c); continue; }
+        const [slot, list] = entry;
+        if (done.has(slot)) continue;
+        done.add(slot);
+        const terms = new TermLookup(slot.ontology, slot.langs.includes(lang) ? lang : slot.langs.includes("en") ? "en" : slot.langs[0], slot.langs[0]);
+        const t = terms.get(slot.code);
+        out.push({
+          slotGroup: { count: list.length, includes: slot.includes, code: slot.code },
+          label: t?.text ?? "Slot",
+          description: t?.description,
+          rmType: "ARCHETYPE_SLOT",
+          nodeId: slot.code,
+          path: `${(herePath ?? "").replace(/\/$/, "")}${slot.path}`,
+          occurrences: slot.occurrences,
+          dataTypes: [],
+          children: list,
+        });
+      }
+      n.children = out;
+    }
+    for (const c of n.children ?? []) walk(c, here, herePath);
+  };
+  walk(tree, undefined, "");
+  return tree;
+}
+
 /** Put term bindings on nodes and coded values (the Web Template has none). */
 function addBindings(tree, scopes, bindingFor) {
   const walk = (n) => {
@@ -575,12 +723,12 @@ export async function loadTemplate(lib, { src, text, localFiles = [], onProgress
   const kind = templateKind(src.path, text);
   const repo = src.host && src.owner ? { host: src.host, owner: src.owner, repo: src.repo, ref: src.ref } : null;
   const root = { path: src.path ?? "template", text, repo };
+  await refineRef(root);
+  // Tell the page the branch name the link really meant (for its source label).
+  if (root.repo && root.repo.ref !== src.ref) Object.assign(src, { ref: root.repo.ref, path: root.path });
 
-  let collected = { files: [{ ...root, source: "root" }], warnings: [], unresolved: [] };
-  if (kind !== "opt") {
-    onProgress?.("Finding the archetypes the template uses…");
-    collected = await collectFiles(lib, root, localFiles, onProgress);
-  }
+  onProgress?.("Finding the archetypes the template uses…");
+  const collected = await collectFiles(lib, root, localFiles, onProgress);
   const rootFile = collected.files[0];
   const files = collected.files.map((f) => ({
     path: f.path,
@@ -591,6 +739,24 @@ export async function loadTemplate(lib, { src, text, localFiles = [], onProgress
     repoLabel: f.repo ? (f.repo.label ?? `${f.repo.owner}/${f.repo.repo}`) : "local file",
   }));
 
+  if (kind === "wt") {
+    const wt = JSON.parse(text);
+    const languages = wt.languages?.length ? wt.languages : [wt.defaultLanguage ?? "en"];
+    const slotsFor = slotIndexFor(lib, kind, collected.files, text);
+    return {
+      kind, languages, files,
+      unresolved: collected.unresolved,
+      warnings: quiet(collected.warnings),
+      view(language, { showContext = false } = {}) {
+        const lang = languages.includes(language) ? language : wt.defaultLanguage ?? languages[0];
+        const tree = fromWebTemplate(wt, { language: lang, showContext });
+        addSlotGroups(tree, slotsFor, lang);
+        const meta = { archetypeId: wt.templateId, kind, purpose: tree.description };
+        return { tree, meta, language: lang, languages, detectedVersion: kind };
+      },
+    };
+  }
+
   if (kind === "oet") {
     onProgress?.("Assembling the template…");
     const oet = parseOet(text);
@@ -599,7 +765,12 @@ export async function loadTemplate(lib, { src, text, localFiles = [], onProgress
       const m = /(openEHR-[A-Za-z0-9_]+-[A-Za-z0-9_]+\.[A-Za-z0-9_\-]+\.v[\w.\-]*?)\.adls?$/i.exec(f.path.split("/").pop());
       if (m) byId.set(m[1].toLowerCase(), f.text);
     }
-    const build = (lang) => buildOetView(lib, oet, (id) => byId.get(id.toLowerCase()), lang);
+    const slotsFor = slotIndexFor(lib, kind, collected.files, text);
+    const build = (lang) => {
+      const v = buildOetView(lib, oet, (id) => byId.get(id.toLowerCase()), lang);
+      if (v.tree) addSlotGroups(v.tree, slotsFor, lang);
+      return v;
+    };
     const first = build(undefined);
     const languages = first.languages.length ? first.languages : ["en"];
     const cache = new Map();
@@ -626,6 +797,7 @@ export async function loadTemplate(lib, { src, text, localFiles = [], onProgress
   const scopes = nodeScopes(plainOpt);
   const commentFor = commentIndex(lib, kind, collected.files, text);
   const bindingFor = bindingIndexFor(lib, kind, collected.files, text);
+  const slotsFor = slotIndexFor(lib, kind, collected.files, text);
   const wtCache = new Map();
 
   return {
@@ -651,6 +823,7 @@ export async function loadTemplate(lib, { src, text, localFiles = [], onProgress
       const tree = fromWebTemplate(wt, { language: lang, showContext, ordinalsFor });
       addComments(tree, scopes, commentFor, lang);
       addBindings(tree, scopes, bindingFor);
+      addSlotGroups(tree, slotsFor, lang);
       const meta = buildMeta(plainOpt, lang);
       meta.archetypeId = wt.templateId ?? v(plainOpt.template_id) ?? meta.archetypeId;
       meta.kind = kind;

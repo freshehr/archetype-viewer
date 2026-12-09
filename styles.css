@@ -367,3 +367,14 @@ a.bind:hover { text-decoration: underline; }
 /* Download the file set: a small button beside the source link. */
 button.small { font-size: 12px; padding: 2px 9px; }
 #download-set[hidden] { display: none; }
+
+/* Slot headings: archetypes filling the same slot, grouped under the slot's name. */
+.tree .dt[data-family=slot] { border: 1px dashed var(--slot-i); }
+.tree tr.slotgrp > td { background: color-mix(in srgb, var(--slot-c) 45%, transparent); }
+/* Mind map: archetype roots and slots as outlined badges (slots dashed), muted details. */
+.mm-badge { border: 1px solid var(--accent); border-radius: 3px; padding: 0 5px; color: var(--accent); font-weight: 650; }
+.mm-badge.slot { border-style: dashed; border-color: var(--slot-i); color: var(--slot-i); }
+.mm-occ { font-family: var(--mono); font-size: .85em; opacity: .6; }
+.mm-arch { font-family: var(--mono); font-size: .8em; opacity: .6; }
+.mm-one { font-size: .92em; }
+.files li.missing.optional { color: var(--muted); }

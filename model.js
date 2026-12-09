@@ -3,7 +3,7 @@
 // coded values, slots) plus the archetype's metadata.
 // No DOM here, so it runs in the browser and in Node alike.
 
-import { OPENEHR_TERMS } from "./openehr-terminology.js?v=2026-12-09.36";
+import { OPENEHR_TERMS } from "./openehr-terminology.js?v=2026-12-09.42";
 /** RM structures that add nesting but no clinical meaning: their items are lifted up. */
 const STRUCTURAL = new Set(["ITEM_TREE", "ITEM_LIST", "ITEM_SINGLE", "ITEM_TABLE", "HISTORY"]);
 
@@ -357,6 +357,34 @@ function collectCodePhrase(cp, dt, terms) {
 
 function isSlot(o) {
   return Array.isArray(o?.includes) || Array.isArray(o?.excludes) || /SLOT/.test(o?.constructor?.name ?? "");
+}
+
+/**
+ * The archetype slots (allow_archetype) an archetype's definition declares:
+ * [{ path, code, attribute, includes: [regex source], excludes: [regex source], occurrences }].
+ * `path` is the slot's own archetype path (…/items[at1025]); `attribute` the path of the
+ * attribute it sits in (…/items), which is where a template puts the archetypes filling it.
+ */
+export function archetypeSlots(definition) {
+  const out = [];
+  const raw = (list) => (list ?? []).map((x) => v(x?.constraint?._pattern) ?? v(x?.constraint?.pattern) ?? v(x?.expression)).filter(Boolean).map(String);
+  const walk = (o, path, depth) => {
+    if (!o || depth > 60) return;
+    for (const a of o.attributes ?? []) {
+      const name = attrName(a);
+      for (const c of a.children ?? []) {
+        const id = nodeIdOf(c);
+        const cpath = `${path}/${name}${id ? `[${id}]` : ""}`;
+        if (isSlot(c)) {
+          out.push({ path: cpath, code: id, attribute: `${path}/${name}`, includes: raw(c.includes), excludes: raw(c.excludes), occurrences: fmtOccurrences(c.occurrences) });
+        } else {
+          walk(c, cpath, depth + 1);
+        }
+      }
+    }
+  };
+  walk(definition, "", 0);
+  return out;
 }
 
 /**
@@ -879,7 +907,8 @@ const MM_DT_FAMILY = (t) =>
  * and each code list / slot list is one boxed node rather than a fan of loose leaves.
  */
 export function toMindmapData(tree, opts = {}) {
-  const { showValues = true, showCodes = false } = opts;
+  const { showValues = true, showCodes = false, showOccurrences = true, showTypes = true, showArchetypeIds = true } = opts;
+  const shortId = (id) => String(id).replace(/^openEHR-(EHR-)?/, "");
   const codeOf = (c) => String(c.code).replace(/^local::/, "");
   const tip = (n) => {
     const desc = n.description && !/^(\*|@ internal @)$/.test(n.description.trim()) && n.description !== n.label ? n.description : null;
@@ -889,17 +918,30 @@ export function toMindmapData(tree, opts = {}) {
     const text = parts.filter(Boolean).join("\n\n");
     return text ? ` data-desc="${esc(text)}"` : "";
   };
+  // Badges for archetype roots (solid) and slots (dashed), after FilesetToMarkmap.py.
+  const nameHtml = (n) => {
+    if (n.group) return `<i>${esc(n.label)}</i>`;
+    if (n.slotGroup || n.slot) return `<span class="mm-badge slot">${esc(n.label)}</span>`;
+    if (n.archetypeId) return `<span class="mm-badge">${esc(n.label)}</span>`;
+    return `<b>${esc(n.label)}</b>`;
+  };
+  // One allowed code goes inline ("= Oral"), not in a box of its own.
+  const single = (n) => (n.dataTypes?.length === 1 && n.dataTypes[0].codes?.length === 1 ? n.dataTypes[0].codes[0] : null);
   const conv = (n) => {
-    const name = n.group ? `<i>${esc(n.label)}</i>` : `<b>${esc(n.label)}</b>`;
-    const bits = [`<span class="mm-label"${tip(n)}>${name}</span>`];
-    if (n.dataTypes?.length) bits.push(`<span class="mm-meta">${esc(n.dataTypes.map((d) => DT_SHORT(d.type)).join(" | "))}</span>`);
-    if (n.occurrences && n.occurrences !== "0..1" && n.occurrences !== "1..1" && !n.group) bits.push(`<span class="mm-meta">[${esc(n.occurrences)}]</span>`);
-    if (n.slot) bits.push(`<span class="mm-meta">slot</span>`);
+    const bits = [`<span class="mm-label"${tip(n)}>${nameHtml(n)}</span>`];
+    if (showOccurrences && n.occurrences && !n.group) bits.push(`<span class="mm-occ">${esc(n.occurrences)}</span>`);
+    if (showTypes && n.dataTypes?.length) bits.push(`<span class="mm-meta">${esc(n.dataTypes.map((d) => DT_SHORT(d.type)).join(" | "))}</span>`);
+    if (n.slotGroup) bits.push(`<span class="mm-meta">${n.slotGroup.count} alternatives</span>`);
+    if (n.slot) bits.push(`<span class="mm-meta">open slot</span>`);
     if (n.missing) bits.push(`<span class="mm-meta">not found</span>`);
-    const children = (n.children ?? []).map(conv);
+    const one = showValues ? single(n) : null;
+    if (one) bits.push(`<span class="mm-one">= ${showCodes && one.code ? `<span class="mm-ccode">${esc(codeOf(one))}::</span>` : ""}${esc(one.text)}</span>`);
+    if (showArchetypeIds && n.archetypeId) bits.push(`<br><span class="mm-arch">${esc(shortId(n.archetypeId))}</span>`);
+    // Nodes the template removes (0..0) are left out, as the script does.
+    const children = (n.children ?? []).filter((c) => c.occurrences !== "0..0").map(conv);
     if (showValues) {
       for (const d of n.dataTypes ?? []) {
-        if (!d.codes?.length) continue;
+        if (!d.codes?.length || one) continue;
         const rows = d.codes.map((c) => {
           const desc = c.description && c.description !== c.text ? ` data-desc="${esc(c.description)}"` : "";
           return `<div class="mm-code"${desc}>${c.value !== undefined ? `<span class="mm-val">[${esc(c.value)}]</span>` : ""}${showCodes && c.code ? `<span class="mm-ccode">${esc(codeOf(c))}::</span>` : ""}${esc(c.text)}</div>`;

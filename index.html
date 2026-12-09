@@ -7,8 +7,8 @@
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="assets/favicon.png" type="image/png" sizes="100x100">
 <link rel="apple-touch-icon" href="assets/favicon.png">
-<link rel="stylesheet" href="styles.css?v=2026-12-09.36">
-<script type="module" src="app.js?v=2026-12-09.36"></script>
+<link rel="stylesheet" href="styles.css?v=2026-12-09.42">
+<script type="module" src="app.js?v=2026-12-09.42"></script>
 </head>
 <body>
 <header class="bar">
@@ -47,7 +47,7 @@
         </form>
         <ul class="formats">
           <li><b>Archetypes</b>: ADL 1.4 <code>.adl</code>, ADL 2 <code>.adls</code></li>
-          <li><b>Templates</b>: <code>.t.json</code>, <code>.oet</code>, <code>.opt</code>. The archetypes a <code>.t.json</code> or <code>.oet</code> uses are fetched from its repository, or the openEHR CKM mirror.</li>
+          <li><b>Templates</b>: <code>.t.json</code>, <code>.oet</code>, <code>.opt</code>, Web Template <code>.json</code>. The archetypes a template uses are fetched from its repository, or the openEHR CKM mirror.</li>
         </ul>
         <p class="examples small">Try an archetype:
           <a data-example="https://codeberg.org/openEHR-no/archetypes-wip/src/branch/main/definition/archetypes/openEHR-EHR-EVALUATION.adverse_event.v0.adl">Adverse event</a> ·
@@ -116,7 +116,10 @@
         <a id="src-open" class="file-btn" target="_blank" rel="noopener" hidden>Open on host</a>
       </span>
       <span class="mm-tools" hidden>
-        <label><input type="checkbox" id="mm-values" checked> Values</label>
+        <label title="Occurrences of each node"><input type="checkbox" id="mm-occ" checked> Occurrences</label>
+        <label title="Data types of elements"><input type="checkbox" id="mm-types" checked> Data types</label>
+        <label title="Archetype ids under archetype roots"><input type="checkbox" id="mm-arch" checked> Archetype ids</label>
+        <label title="Coded values and slot patterns; a single allowed code shows inline"><input type="checkbox" id="mm-values" checked> Values</label>
         <button id="mm-fit" class="ghost">Fit</button>
         <button id="mm-copy" class="ghost" title="Markdown outline for Markmap, Xmind, Obsidian">Copy Markdown</button>
         <button id="mm-svg" class="ghost">Download SVG</button>

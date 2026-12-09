@@ -2,7 +2,7 @@
 
 A static web page that shows an openEHR archetype (ADL 1.4 or ADL 2) or template
 (Archetype Designer `.t.json`, Ocean Template Editor `.oet`, operational template
-`.opt`) as a simple tree or as a mind map. Give it a link to a file on GitHub,
+`.opt`, Web Template `.json`) as a simple tree or as a mind map. Give it a link to a file on GitHub,
 GitLab or Codeberg and it fetches, parses and renders the file in the browser. It also
 finds openEHR content repositories on GitHub, GitLab and Codeberg (see below). No server code.
 
@@ -43,7 +43,7 @@ Example:
   from archetypes (ADL 1.4 and 2), `.oet` templates (through their archetypes),
   `.t.json` templates (their archetypes and the template's own) and `.opt` XML. The
   *Bindings* checkbox hides them (`bindings=0` in the link).
-- **Download files (.zip):** for a template (`.t.json`, `.oet`) or a specialised
+- **Download files (.zip):** for a template (`.t.json`, `.oet`, `.opt`, Web Template) or a specialised
   archetype, a button beside the source link downloads the file with every archetype it
   needs: the template's archetypes and each specialisation's parents, all the way up,
   from the file's repository or the openEHR CKM mirror. The zip has `templates/` and
@@ -52,9 +52,21 @@ Example:
 - **Source:** the original file with line numbers and syntax colours (ADL, JSON and XML).
   For a template, a picker also shows each archetype it used. *Wrap lines*, *Copy* and
   *Open on host* sit beside it; `view=source` in the link opens this tab.
+- **Slot groups:** flattening a template drops a filled slot, leaving the archetypes
+  that fill it as plain siblings. The viewer reads the slots the source archetypes
+  declare (parsed with ehrtslib), matches each filling archetype to the slot at its
+  position whose include/exclude patterns it satisfies, and groups two or more fillers of
+  one slot under a heading named after it ("Slot · 3 alternatives"), in the tree and the
+  mind map. This works for `.t.json`, `.oet`, `.opt` and Web Template `.json`; for `.opt`
+  and Web Templates the source archetypes are fetched from the file's repository or the
+  CKM mirror. Adapted from
+  [`FilesetToMarkmap.py`](https://github.com/syntaric/openehr-ig-medication-management/blob/feat/add-mindmap/scripts/FilesetToMarkmap.py)
+  in syntaric/openehr-ig-medication-management (Apache-2.0).
 - **Mind map:** the same tree drawn with [Markmap](https://markmap.js.org). Hover a
   node to see its description; each value set (and each slot's allowed archetypes)
-  is drawn as one boxed node. It can copy the outline as Markdown (for Markmap,
+  is drawn as one boxed node, or inline when only one code is allowed. Archetype roots
+  and slots are outlined badges (slots dashed), and *Occurrences*, *Data types* and
+  *Archetype ids* switch those details on and off. It can copy the outline as Markdown (for Markmap,
   Xmind, Obsidian …) or download an SVG.
 - **Languages:** every language in the archetype's terminology; the choice goes into
   the shareable URL.
