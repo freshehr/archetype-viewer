@@ -4,7 +4,7 @@
 // ehrtslib v0.21's OET compiler can't fill slots without node ids (such as
 // COMPOSITION.content), so this works on the view trees instead.
 
-import { prepareAdl, toPlain, TermLookup, buildViewTree, languagesOf, mergeComments, v } from "./model.js?v=2026-12-09.5";
+import { prepareAdl, toPlain, TermLookup, buildViewTree, languagesOf, mergeComments, v } from "./model.js?v=2026-12-09.8";
 
 const FILLER_TAGS = new Set(["Content", "Items", "Item", "Context", "Activity", "Description"]);
 

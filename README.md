@@ -143,3 +143,14 @@ Apache-2.0 ([vendor/ehrtslib-LICENSE](vendor/ehrtslib-LICENSE)).
 Download `ehrtslib-<version>-parser.min.js` and `ehrtslib-<version>-core.min.js`
 from the [releases](https://github.com/ErikSundvall/ehrtslib/releases), put them in
 `vendor/`, and change the import and `CORE_URL` at the top of `app.js`.
+
+## openEHR terminology
+
+`openehr-terminology.js` holds the openEHR Terminology (release 3.0.0, English), so
+codes such as `openehr::125` show as readable terms ("Pressure"). Tick **Paths** to
+see the code as well (`openehr::125::Pressure`). The specifications site doesn't
+allow the page to fetch the file itself, so it is bundled. To regenerate it:
+
+```bash
+python3 tools/openehr-terms.py > openehr-terminology.js
+```

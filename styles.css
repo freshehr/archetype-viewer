@@ -86,7 +86,7 @@ main { flex: 1; width: 100%; max-width: 1100px; margin: 0 auto; padding: 24px 20
 .about { margin-top: 6px; }
 .about summary { cursor: pointer; color: var(--accent); font-size: 14px; }
 .about dl { display: grid; grid-template-columns: 120px 1fr; gap: 8px 16px; margin: 12px 0 0; font-size: 14px; max-width: 900px; }
-.about dt { color: var(--muted); }
+.about dt { color: var(--ink); font-weight: 650; }
 .about dd { margin: 0; }
 
 .toolbar {

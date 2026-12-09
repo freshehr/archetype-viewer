@@ -1,6 +1,6 @@
 import * as lib from "./vendor/ehrtslib-0.21.0-parser.min.js";
-import { analyse, resolveSourceUrl, toMindmapData, toMarkdown } from "./model.js?v=2026-12-09.5";
-import { templateKind } from "./template.js?v=2026-12-09.5";
+import { analyse, resolveSourceUrl, toMindmapData, toMarkdown, splitTerm } from "./model.js?v=2026-12-09.8";
+import { templateKind } from "./template.js?v=2026-12-09.8";
 
 const MARKMAP_URL = "https://cdn.jsdelivr.net/npm/markmap-view@0.18.13/+esm";
 // The full ehrtslib bundle (template flattening, Web Template) is only loaded for templates.
@@ -36,7 +36,7 @@ async function openDocument(text, src, localFiles = []) {
   try {
     if (kind) {
       showStatus("Loading template tools…");
-      const [core, T] = await Promise.all([import(CORE_URL), import("./template.js?v=2026-12-09.5")]);
+      const [core, T] = await Promise.all([import(CORE_URL), import("./template.js?v=2026-12-09.8")]);
       doc = await T.loadTemplate(core, { src, text, localFiles, onProgress: (m) => showStatus(esc(m)) });
     } else {
       doc = archetypeDoc(text);
@@ -178,9 +178,9 @@ const DT_FAMILY = (t) =>
   /TEXT|PARSABLE/.test(t) ? "text" : "other";
 
 /** The code shown before a coded value's text when Paths is on: at0004, 433, SNOMED-CT::123 … */
-const codeOf = (c) => String(c.code).replace(/^(openehr|local)::/, "");
+const codeOf = (c) => String(c.code).replace(/^local::/, "");
 
-const dtLabel = (t) => t.replace(/^DV_/, "").replace(/_/g, " ").toLowerCase();
+const dtLabel = (t) => t.replace(/^DV_/, "").replace(/_/g, " ").toLowerCase().replace(/^./, (c) => c.toUpperCase());
 
 // Laid out like wt2xt's AsciiDoc/HTML output: each entry-level archetype is a section
 // (heading, archetype id, description) followed by a Data item | Description | Allowed
@@ -246,13 +246,19 @@ function renderSection(parent, n, level, isRoot = false) {
 /** A node comment, marked as such (wt2xt prints it as *comment*: under the description). */
 const commentHtml = (n) => (n.comment ? `<div class="node-comment"><span class="clabel">Comment</span>${esc(n.comment)}</div>` : "");
 
+/** A value that may be a term (`openehr::125::Pressure`): its code shows only with Paths. */
+const termHtml = (x) => {
+  const { code, text } = splitTerm(x);
+  return `${code ? `<span class="ccode">${esc(code)}</span>` : ""}${esc(text)}`;
+};
+
 /** One allowed-values detail: a labelled list ("Valid units:" + items) or a plain note. */
 const detailHtml = (d) =>
   typeof d === "string"
     ? `<p class="vnote">${esc(d)}</p>`
     : d.items.length === 1 && d.items[0].length < 40
-      ? `<p class="vgroup"><span class="vlabel">${esc(d.label)}:</span> ${esc(d.items[0])}</p>`
-      : `<p class="vgroup"><span class="vlabel">${esc(d.label)}:</span></p><ul class="vlist">${d.items.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`;
+      ? `<p class="vgroup"><span class="vlabel">${esc(d.label)}:</span> ${termHtml(d.items[0])}</p>`
+      : `<p class="vgroup"><span class="vlabel">${esc(d.label)}:</span></p><ul class="vlist">${d.items.map((x) => `<li>${termHtml(x)}</li>`).join("")}</ul>`;
 
 const indent = (depth) => `style="padding-left:${10 + depth * 16}px"`;
 
@@ -279,7 +285,7 @@ function dataRow(n, depth) {
   const item = [
     `<span class="name">${esc(n.label)}</span>${n.occurrences ? ` <span class="occ">${esc(n.occurrences)}</span>` : ""}`,
     `<div class="types">${(n.dataTypes ?? []).map((d) => `<span class="dt" data-family="${DT_FAMILY(d.type)}" title="${esc(d.type)}">${esc(dtLabel(d.type))}</span>`).join("")}` +
-      `${n.slot ? `<span class="dt" data-family="slot">slot · ${esc((n.rmType ?? "").toLowerCase())}</span>` : ""}` +
+      `${n.slot ? `<span class="dt" data-family="slot">Slot · ${esc((n.rmType ?? "").toLowerCase())}</span>` : ""}` +
       `${n.ism ? `<span class="dt" data-family="time" title="ISM state">${esc(n.ism.state ?? "?")}${n.ism.transition ? ` · ${esc(n.ism.transition)}` : ""}</span>` : ""}` +
       `${!n.dataTypes?.length && !n.slot && !n.ism && n.rmType ? `<span class="rm">${esc(n.rmType.toLowerCase().replace(/_/g, " "))}</span>` : ""}` +
       `${n.archetypeId ? `<span class="arch">${esc(n.archetypeId)}</span>` : ""}${flags(n)}</div>`,
