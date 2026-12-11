@@ -3,9 +3,9 @@
 // lists the templates and archetypes in each one, with the root node's
 // description and a link to view them in the viewer. Runs in the browser.
 
-import { listRepoPaths, viewUrlFor, resolveSourceUrl } from "./template.js?v=2026-12-11.1";
-import { summarise, fileGroup, fileFormat, rmTypeOf } from "./summary.js?v=2026-12-11.1";
-import { HOST_LABEL, hostIcon } from "./hosts.js?v=2026-12-11.1";
+import { listRepoPaths, viewUrlFor, resolveSourceUrl } from "./template.js?v=2026-12-11.3";
+import { summarise, fileGroup, fileFormat, rmTypeOf } from "./summary.js?v=2026-12-11.3";
+import { HOST_LABEL, hostIcon } from "./hosts.js?v=2026-12-11.3";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -358,7 +358,7 @@ function fileRow(r, path) {
 function fileGroupHtml(r, kind, paths) {
   if (!paths.length) return "";
   return `<section class="f-group ${kind}">
-    <h3>${kind === "template" ? "Templates" : "Archetypes"} <span>${paths.length}</span></h3>
+    <h3>${kind === "template" ? "Templates" : "Archetypes"} <span data-total="${paths.length}">${paths.length}</span></h3>
     <ul class="files-list">${paths.map((p) => fileRow(r, p)).join("")}</ul>
   </section>`;
 }
@@ -386,12 +386,42 @@ async function showFiles(details) {
     details.querySelector("summary").textContent =
       `Templates and archetypes: ${plural(templates.length, "template", "templates")}, ${plural(archetypes.length, "archetype", "archetypes")}`;
     body.innerHTML = `<p class="files-note">On ${where}</p>`
-      + fileGroupHtml(r, "template", templates) + fileGroupHtml(r, "archetype", archetypes);
+      + fileGroupHtml(r, "template", templates) + fileGroupHtml(r, "archetype", archetypes)
+      + `<p class="files-note f-nomatch" hidden>No templates or archetypes match the filter.</p>`;
+    filterFiles(body, $("file-filter").value);
     for (const li of body.querySelectorAll("li[data-src]")) observer.observe(li);
   } catch (e) {
     delete details.dataset.loaded;
     body.innerHTML = `<p class="files-note">${esc(e.message)}</p>`;
   }
+}
+
+/** Applies the page's file filter to every repository's file list that has been read. */
+function filterAllFiles() {
+  for (const body of $("results").querySelectorAll(".files-body")) {
+    if (body.querySelector(".f-group")) filterFiles(body, $("file-filter").value);
+  }
+}
+
+/** Shows only the rows whose name, RM type, format, path or (once read) description has every word. */
+function filterFiles(body, text) {
+  const words = text.toLowerCase().split(/\s+/).filter(Boolean);
+  let any = false;
+  for (const group of body.querySelectorAll(".f-group")) {
+    let shown = 0;
+    const rows = group.querySelectorAll("li[data-path]");
+    for (const li of rows) {
+      const hay = `${li.textContent} ${li.querySelector(".f-name")?.title ?? ""}`.toLowerCase();
+      const ok = words.every((w) => hay.includes(w));
+      li.hidden = !ok;
+      if (ok) shown++;
+    }
+    const count = group.querySelector("h3 span");
+    count.textContent = words.length ? `${shown} of ${rows.length}` : String(rows.length);
+    group.hidden = !shown;
+    any ||= shown > 0;
+  }
+  body.querySelector(".f-nomatch").hidden = any;
 }
 
 // Each file is fetched only when its row scrolls into view, a few at a time.
@@ -473,6 +503,7 @@ function syncUrl() {
   const p = new URLSearchParams();
   if (state.topics.join(",") !== DEFAULT_TOPICS.join(",")) p.set("topic", state.topics.join(","));
   if ($("filter").value.trim()) p.set("q", $("filter").value.trim());
+  if ($("file-filter").value.trim()) p.set("files", $("file-filter").value.trim());
   if ($("host").value) p.set("host", $("host").value);
   if ($("sort").value !== "updated") p.set("sort", $("sort").value);
   for (const r of [...state.added].reverse()) p.append("repo", linkKey(r));
@@ -491,6 +522,8 @@ function setTopics(topics) {
 function init() {
   const p = new URLSearchParams(location.search);
   $("filter").value = p.get("q") ?? "";
+  $("file-filter").value = p.get("files") ?? "";
+  $("file-filter").addEventListener("input", () => { filterAllFiles(); syncUrl(); });
   if (HOSTS.includes(p.get("host"))) $("host").value = p.get("host");
   if (["stars", "name"].includes(p.get("sort"))) $("sort").value = p.get("sort");
 

@@ -87,3 +87,6 @@ main { width: 100%; max-width: 980px; margin: 0 auto; padding: 20px; }
   border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink);
 }
 .add-repo input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+
+/* Hidden by the page's template and archetype filter */
+.f-group[hidden], .files-list li[hidden] { display: none; }

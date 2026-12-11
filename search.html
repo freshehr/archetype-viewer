@@ -7,15 +7,16 @@
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="assets/favicon.png" type="image/png" sizes="100x100">
 <link rel="apple-touch-icon" href="assets/favicon.png">
-<link rel="stylesheet" href="styles.css?v=2026-12-11.1">
-<link rel="stylesheet" href="search.css?v=2026-12-11.1">
-<script type="module" src="search.js?v=2026-12-11.1"></script>
+<link rel="stylesheet" href="styles.css?v=2026-12-11.3">
+<link rel="stylesheet" href="search.css?v=2026-12-11.3">
+<script type="module" src="search.js?v=2026-12-11.3"></script>
 </head>
 <body>
 <header class="bar">
   <a class="brand" href="./"><img src="assets/freshehr-icon.png" width="50" height="25" alt="">openEHR Project Explorer</a>
   <form id="search-form" class="load">
-    <input id="filter" type="search" placeholder="Filter by name, owner, description or topic" spellcheck="false" autocomplete="off" aria-label="Filter repositories">
+    <input id="filter" type="search" placeholder="Filter repositories" title="Matches name, owner, description and topics" spellcheck="false" autocomplete="off" aria-label="Filter repositories">
+    <input id="file-filter" type="search" placeholder="Filter templates and archetypes" spellcheck="false" autocomplete="off" aria-label="Filter templates and archetypes" title="Matches name, RM type, format, path and description in every open list of templates and archetypes">
     <select id="host" aria-label="Host">
       <option value="">All hosts</option>
       <option value="github">GitHub only</option>
@@ -51,7 +52,7 @@
 
   <p class="hint">To list your own repository here, add the topic <code>openehr-content</code> or <code>openehr-knowledge-resources</code> to it
     (GitHub: the ⚙ next to <i>About</i>; GitLab: <i>Settings › General › Topics</i>; Codeberg: <i>Manage topics</i> on the repository page).
-    Shareable link: <code>search.html?topic=a,b&amp;q=…&amp;repo=github.com/owner/repo</code></p>
+    Shareable link: <code>search.html?topic=a,b&amp;q=…&amp;files=…&amp;repo=github.com/owner/repo</code></p>
 </main>
 
 <footer>
