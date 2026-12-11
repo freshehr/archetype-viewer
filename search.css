@@ -90,3 +90,7 @@ main { width: 100%; max-width: 980px; margin: 0 auto; padding: 20px; }
 
 /* Hidden by the page's template and archetype filter */
 .f-group[hidden], .files-list li[hidden] { display: none; }
+.repo[hidden] { display: none; }
+.f-kw { font-size: 12px; color: var(--muted); font-style: italic; }
+.file-status { font-size: 14px; color: var(--ink) !important; background: var(--faint); padding: 6px 10px; border-radius: 6px; }
+.files-note button.ghost { font-size: 12px; padding: 0 6px; }

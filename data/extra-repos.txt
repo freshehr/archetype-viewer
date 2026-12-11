@@ -1,0 +1,4 @@
+# Repositories to include in the search index although they don't carry the
+# openehr-content or openehr-knowledge-resources topic. One link per line
+# (GitHub, GitLab or Codeberg; a branch or folder link limits it to that branch).
+https://github.com/bgsi-registry/OpenEHR-registry-template

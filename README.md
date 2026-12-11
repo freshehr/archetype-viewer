@@ -89,6 +89,31 @@ or folder (`…/tree/<branch>/<folder>` on GitHub, `…/-/tree/…` on GitLab, `
 Codeberg) lists only that branch or folder. Added repositories go into the URL as
 `search.html?repo=github.com/owner/repo` (repeatable), so the list can be shared.
 
+### The search index
+
+`data/index.json` holds every template and archetype in the topic repositories, plus those
+listed in [`data/extra-repos.txt`](data/extra-repos.txt), with each file's name, description,
+keywords and purpose. A [GitHub Action](.github/workflows/build-index.yml) rebuilds it every
+night with [`tools/build-index.mjs`](tools/build-index.mjs), re-reading only repositories
+whose latest commit changed, and commits it only when something changed.
+
+The search page uses it so that:
+
+- **Filter templates and archetypes** (in the header) searches every indexed repository at
+  once, keywords and purpose included: repositories with matches open their lists, the
+  rest are hidden. The filter goes into the URL as `files=…`.
+- Lists open instantly with descriptions filled in, with no API calls. **Read live** lists
+  a repository from its host instead, for changes made since the last build.
+- When a host's search fails, the repositories the index found are shown instead.
+
+Repositories added by link, or with other topics, that aren't in the index are listed live
+as before. To include a repository that doesn't carry the topics, add its link to
+`data/extra-repos.txt`. To build the index locally:
+
+```bash
+GITHUB_TOKEN=$(gh auth token) node --no-warnings tools/build-index.mjs
+```
+
 Notes:
 
 - GitHub allows 10 unauthenticated searches a minute (one per topic is used); results
@@ -98,8 +123,9 @@ Notes:
   number of unauthenticated requests per network and, once that is used up, blocks
   the network for up to an hour; the page then pauses reading files from GitLab
   rather than adding to it.
-- Descriptions are read from each file as its row scrolls into view, in the browser's
-  language when the file has it, otherwise its original language. An `.oet` has no
+- Outside the index, descriptions are read from each file as its row scrolls into view,
+  in the browser's language when the file has it, otherwise its original language (the
+  index keeps English, or the original language). An `.oet` has no
   terms of its own, so its purpose is shown instead.
 - Codeberg often throttles its repository search API, and a throttled answer has no
   CORS header, so the browser only sees a failure. The page then shows the last

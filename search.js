@@ -3,9 +3,10 @@
 // lists the templates and archetypes in each one, with the root node's
 // description and a link to view them in the viewer. Runs in the browser.
 
-import { listRepoPaths, viewUrlFor, resolveSourceUrl } from "./template.js?v=2026-12-11.3";
-import { summarise, fileGroup, fileFormat, rmTypeOf } from "./summary.js?v=2026-12-11.3";
-import { HOST_LABEL, hostIcon } from "./hosts.js?v=2026-12-11.3";
+import { listRepoPaths, viewUrlFor, resolveSourceUrl } from "./template.js?v=2026-12-11.4";
+import { summarise, fileGroup, fileFormat, rmTypeOf } from "./summary.js?v=2026-12-11.4";
+import { HOST_LABEL, hostIcon } from "./hosts.js?v=2026-12-11.4";
+import { SEARCH, parseRepoLink, fetchRepo, linkKey } from "./repos.js?v=2026-12-11.4";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -40,89 +41,6 @@ function store(key, data) {
 
 // ---------- Repository search ----------
 
-const fromGithub = (r) => ({
-  host: "github", owner: r.owner.login, repo: r.name, ref: r.default_branch,
-  url: r.html_url, description: r.description ?? "", topics: r.topics ?? [],
-  stars: r.stargazers_count ?? 0, updated: r.pushed_at ?? r.updated_at, archived: r.archived,
-});
-const fromCodeberg = (r) => ({
-  host: "codeberg", owner: r.owner.login, repo: r.name, ref: r.default_branch,
-  url: r.html_url, description: r.description ?? "", topics: r.topics ?? [],
-  stars: r.stars_count ?? 0, updated: r.updated_at, archived: r.archived,
-});
-const fromGitlab = (r) => ({
-  host: "gitlab", owner: r.namespace?.full_path ?? r.path_with_namespace.split("/").slice(0, -1).join("/"), repo: r.path,
-  ref: r.default_branch, url: r.web_url, readme: r.readme_url, description: r.description ?? "",
-  topics: r.topics ?? r.tag_list ?? [], stars: r.star_count ?? 0, updated: r.last_activity_at, archived: r.archived,
-});
-
-async function searchGithub(topic) {
-  const out = [];
-  for (let page = 1; page <= 10; page++) {
-    const res = await fetch(`https://api.github.com/search/repositories?q=${encodeURIComponent(`topic:${topic}`)}&per_page=100&page=${page}`, {
-      headers: { Accept: "application/vnd.github+json" },
-    });
-    if (!res.ok) {
-      if (res.status === 403 || res.status === 429) throw new Error("GitHub's search limit for this network was reached (10 searches a minute). Try again shortly.");
-      throw new Error(`GitHub answered ${res.status}`);
-    }
-    const json = await res.json();
-    for (const r of json.items ?? []) {
-      out.push(fromGithub(r));
-    }
-    if (out.length >= (json.total_count ?? 0) || !(json.items ?? []).length) break;
-  }
-  return out;
-}
-
-async function searchCodeberg(topic) {
-  const out = [];
-  for (let page = 1; page <= 10; page++) {
-    const res = await fetch(`https://codeberg.org/api/v1/repos/search?q=${encodeURIComponent(topic)}&topic=true&limit=50&page=${page}`);
-    if (!res.ok) {
-      if (res.status === 429) throw new Error("Codeberg is limiting searches right now. Try again in a few minutes.");
-      throw new Error(`Codeberg answered ${res.status}`);
-    }
-    const data = (await res.json()).data ?? [];
-    for (const r of data) {
-      // `topic=true` matches topics by prefix, so keep exact matches only.
-      if (!(r.topics ?? []).map((t) => t.toLowerCase()).includes(topic)) continue;
-      out.push(fromCodeberg(r));
-    }
-    if (data.length < 50) break;
-  }
-  return out;
-}
-
-async function searchGitlab(topic) {
-  const api = "https://gitlab.com/api/v4";
-  const get = async (url) => {
-    const res = await fetch(url);
-    if (!res.ok) {
-      if (res.status === 429) throw new Error("GitLab is limiting requests right now. Try again in a minute.");
-      throw new Error(`GitLab answered ${res.status}`);
-    }
-    return res;
-  };
-  // GitLab matches project topics case-sensitively (it has `openEHR`, not
-  // `openehr`), so find every spelling of the topic first.
-  const topics = await (await get(`${api}/topics?search=${encodeURIComponent(topic)}&per_page=100`)).json();
-  const names = topics.map((t) => t.name).filter((n) => n.toLowerCase() === topic);
-  const out = [];
-  for (const name of names) {
-    for (let page = 1; page <= 10; page++) {
-      const res = await get(`${api}/projects?topic=${encodeURIComponent(name)}&per_page=100&page=${page}`);
-      const data = await res.json();
-      for (const r of data) {
-        out.push(fromGitlab(r));
-      }
-      if (!res.headers.get("x-next-page")) break;
-    }
-  }
-  return out;
-}
-
-const SEARCH = { github: searchGithub, gitlab: searchGitlab, codeberg: searchCodeberg };
 
 /** Repositories on `host` with any of the topics; a topic whose search fails is reported, the rest kept. */
 async function searchHost(host) {
@@ -148,63 +66,6 @@ async function searchHost(host) {
 
 // ---------- Repositories added by link ----------
 
-/**
- * Reads a repository link: https://github.com/o/r, …/tree/<branch>[/folder],
- * https://gitlab.com/group/sub/r[/-/tree/<branch>/folder], https://codeberg.org/o/r[/src/branch/<branch>/folder].
- * Also accepts "github.com/o/r" without the scheme.
- */
-function parseRepoLink(text) {
-  let u;
-  try { u = new URL(/^https?:\/\//i.test(text) ? text.trim() : `https://${text.trim()}`); } catch { return undefined; }
-  const host = { "github.com": "github", "www.github.com": "github", "gitlab.com": "gitlab", "codeberg.org": "codeberg" }[u.hostname.toLowerCase()];
-  if (!host) return undefined;
-  let segs = u.pathname.split("/").filter(Boolean).map(decodeURIComponent);
-  let ref, dir;
-  if (host === "gitlab") {
-    const dash = segs.indexOf("-");
-    const rest = dash >= 0 ? segs.slice(dash + 1) : [];
-    if (dash >= 0) segs = segs.slice(0, dash);
-    if (["tree", "blob"].includes(rest[0]) && rest[1]) { ref = rest[1]; dir = rest.slice(2).join("/"); }
-    if (segs.length < 2) return undefined;
-    return { host, owner: segs.slice(0, -1).join("/"), repo: segs.at(-1).replace(/\.git$/, ""), ref, dir };
-  }
-  if (segs.length < 2) return undefined;
-  const [owner, repo, kind, ...rest] = segs;
-  if (host === "github" && ["tree", "blob"].includes(kind) && rest[0]) { ref = rest[0]; dir = rest.slice(1).join("/"); }
-  if (host === "codeberg" && kind === "src" && ["branch", "tag", "commit"].includes(rest[0]) && rest[1]) { ref = rest[1]; dir = rest.slice(2).join("/"); }
-  return { host, owner, repo: repo.replace(/\.git$/, ""), ref, dir };
-}
-
-/** The repository's details from its host, in the same shape as a search result. */
-async function fetchRepo(link) {
-  const { host, owner, repo } = link;
-  const url = host === "github" ? `https://api.github.com/repos/${owner}/${repo}`
-    : host === "codeberg" ? `https://codeberg.org/api/v1/repos/${owner}/${repo}`
-    : `https://gitlab.com/api/v4/projects/${encodeURIComponent(`${owner}/${repo}`)}`;
-  let res;
-  try { res = await fetch(url, host === "github" ? { headers: { Accept: "application/vnd.github+json" } } : {}); } catch { res = undefined; }
-  if (res?.ok) {
-    const json = await res.json();
-    const r = (host === "github" ? fromGithub : host === "codeberg" ? fromCodeberg : fromGitlab)(json);
-    return { ...r, ref: link.ref ?? r.ref, pinned: !!link.ref, dir: link.dir || undefined, added: true };
-  }
-  if (res?.status === 404) throw new Error(`${HOST_LABEL[host]} has no public repository ${owner}/${repo}.`);
-  // Rate limited or unreachable: carry on with what the link says (GitHub reads "HEAD" as the default branch).
-  if (!link.ref && host !== "github") throw new Error(`Could not reach ${HOST_LABEL[host]}; try again shortly.`);
-  return {
-    host, owner, repo, ref: link.ref ?? "HEAD", pinned: !!link.ref, dir: link.dir || undefined, added: true,
-    url: `https://${host === "github" ? "github.com" : host === "gitlab" ? "gitlab.com" : "codeberg.org"}/${owner}/${repo}`,
-    description: "", topics: [], stars: undefined, updated: undefined,
-  };
-}
-
-// The repository's own link form (without "https://"), so it reads back the same.
-function linkKey(r) {
-  const base = `${r.host === "github" ? "github.com" : r.host === "gitlab" ? "gitlab.com" : "codeberg.org"}/${r.owner}/${r.repo}`;
-  if (!r.pinned) return base;
-  const tail = `${r.ref}${r.dir ? `/${r.dir}` : ""}`;
-  return r.host === "github" ? `${base}/tree/${tail}` : r.host === "gitlab" ? `${base}/-/tree/${tail}` : `${base}/src/branch/${tail}`;
-}
 
 /** Adds the repository and opens its file list; returns an error message, if any. */
 async function addRepo(text, { open = true } = {}) {
@@ -255,10 +116,49 @@ async function load(host) {
     try { last = JSON.parse(localStorage.getItem(lastKey(host)) ?? "null"); } catch { /* storage unavailable */ }
     state.repos[host] = last?.data ?? [];
     state.stale[host] = last?.t;
+    if (!state.repos[host].length) {
+      // Nothing saved in this browser: use the repositories the index found.
+      const ix = await indexReady;
+      const fromIndex = (ix?.repos ?? []).filter((e) => e.host === host && e.listed === "topic"
+        && e.topics.some((t) => state.topics.includes(t.toLowerCase())));
+      if (fromIndex.length) {
+        state.repos[host] = fromIndex;
+        state.stale[host] = Date.parse(ix.built);
+      }
+    }
   }
   renderStatus();
   render();
 }
+
+// ---------- Prebuilt index ----------
+
+// data/index.json, rebuilt nightly by tools/build-index.mjs: every template and
+// archetype in the topic repositories (and data/extra-repos.txt) with its name,
+// description, keywords and purpose, so lists and the file filter need no API calls.
+// Each file is [path, name, description, keywords, purpose] (trailing blanks dropped).
+const indexReady = fetch("data/index.json", { cache: "no-cache" })
+  .then((res) => (res.ok ? res.json() : undefined))
+  .catch(() => undefined)
+  .then((ix) => {
+    if (ix) {
+      state.index = ix;
+      state.indexById = new Map(ix.repos.map((e) => [repoId(e).toLowerCase(), e]));
+    }
+    return ix;
+  });
+
+/** The repository's files from the index, when the index covers its branch and folder. */
+function indexed(r) {
+  const e = state.indexById?.get(repoId(r).toLowerCase());
+  if (!e || !r.ref || (r.pinned && r.ref !== e.ref)) return undefined;
+  if (e.dir && !(r.dir && (r.dir === e.dir || r.dir.startsWith(`${e.dir}/`)))) return undefined;
+  const files = r.dir ? e.files.filter((f) => f[0].startsWith(`${r.dir}/`)) : e.files;
+  return { ...e, files };
+}
+
+/** Text the file filter matches for an indexed file (same fields as a row on screen, plus keywords and purpose). */
+const indexHay = (f) => `${f[0]} ${baseName(f[0])} ${f[1] ?? ""} ${rmTypeOf(f[0]) ?? ""} ${fileFormat(f[0])} ${f[2] ?? ""} ${f[3] ?? ""} ${f[4] ?? ""}`.toLowerCase();
 
 // ---------- Rendering: repositories ----------
 
@@ -304,7 +204,9 @@ function render() {
   const host = $("host").value;
   const sort = $("sort").value;
   const addedIds = new Set(state.added.map(repoId));
-  const list = HOSTS.flatMap((h) => state.repos[h])
+  const found = HOSTS.flatMap((h) => state.repos[h]);
+  const foundIds = new Set(found.map((r) => repoId(r).toLowerCase()));
+  const list = [...found, ...extraRepos().filter((r) => !foundIds.has(repoId(r).toLowerCase()))]
     .filter((r) => !addedIds.has(repoId(r)) && (!host || r.host === host) && matches(r, q));
   list.sort((a, b) =>
     sort === "stars" ? b.stars - a.stars || a.repo.localeCompare(b.repo)
@@ -320,6 +222,7 @@ function render() {
         <a class="repo-name" href="${esc(r.url)}" target="_blank" rel="noopener"><span class="owner">${esc(r.owner)} /</span> ${esc(r.repo)}</a>
         <span class="host">${hostIcon(r.host, 18)}</span>
         ${r.added ? `<span class="chip added">added by link</span>` : ""}
+        ${r.listed === "extra" ? `<span class="chip" title="Listed in the explorer's data/extra-repos.txt, without the topics">listed</span>` : ""}
         ${r.archived ? `<span class="chip">archived</span>` : ""}
         <span class="repo-meta"><a href="${esc(r.readme ?? `${r.url}#readme`)}" target="_blank" rel="noopener">README</a>${r.stars != null ? ` · ★ ${r.stars}` : ""}${r.updated ? ` · updated ${esc(relTime(r.updated))}` : ""}${r.added ? ` · <button type="button" class="ghost" data-remove="${esc(repoId(r))}" title="Remove from this list">Remove</button>` : ""}</span>
       </div>
@@ -333,33 +236,44 @@ function render() {
     el.addEventListener("toggle", () => { if (el.open) showFiles(el); });
     if (el.open) showFiles(el);
   }
+  if ($("file-filter").value.trim()) filterAllFiles();
+}
+
+/** Repositories the explorer lists by hand (data/extra-repos.txt), shown with the default topics. */
+function extraRepos() {
+  if (state.topics.join(",") !== DEFAULT_TOPICS.join(",")) return [];
+  return (state.index?.repos ?? []).filter((e) => e.listed === "extra");
 }
 
 // ---------- Rendering: files in a repository ----------
 
-const repoById = (id) => [...state.added, ...HOSTS.flatMap((h) => state.repos[h])].find((r) => repoId(r) === id);
+const repoById = (id) => [...state.added, ...HOSTS.flatMap((h) => state.repos[h]), ...extraRepos()].find((r) => repoId(r) === id);
 const baseName = (p) => p.split("/").pop().replace(/\.(adls?|oet|opt|t\.json)$/i, "");
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
-function fileRow(r, path) {
+/** A file's row; `info` is its entry from the index, if the list came from there. */
+function fileRow(r, path, info) {
   const view = viewUrlFor(r, path);
   const rm = fileGroup(path) === "archetype" ? rmTypeOf(path) : undefined;
-  return `<li data-src="${esc(resolveSourceUrl(view).fetchUrl)}" data-path="${esc(path)}" data-host="${r.host}">
+  const [, name, desc, keywords, purpose] = info ?? [];
+  const extra = [keywords, purpose].filter(Boolean).join(" ");
+  return `<li${info ? "" : ` data-src="${esc(resolveSourceUrl(view).fetchUrl)}"`} data-path="${esc(path)}" data-host="${r.host}"${extra ? ` data-extra="${esc(extra)}"` : ""}>
     <div class="f-head">
-      <a class="f-name" href="./?url=${encodeURIComponent(view)}">${esc(baseName(path))}</a>
+      <a class="f-name" href="./?url=${encodeURIComponent(view)}"${name && name !== baseName(path) ? ` title="${esc(baseName(path))}"` : ""}>${esc(name || baseName(path))}</a>
       ${rm ? `<span class="f-rm">${esc(rm)}</span>` : ""}
       <span class="f-fmt">${esc(fileFormat(path))}</span>
     </div>
-    <div class="f-desc pending">…</div>
+    ${info ? `<div class="f-desc${desc ? "" : " missing"}">${esc(desc || "No description.")}</div>` : `<div class="f-desc pending">…</div>`}
+    ${keywords ? `<div class="f-kw">${esc(keywords)}</div>` : ""}
     <div class="f-path">${esc(path)}</div>
   </li>`;
 }
 
-function fileGroupHtml(r, kind, paths) {
+function fileGroupHtml(r, kind, paths, infoFor) {
   if (!paths.length) return "";
   return `<section class="f-group ${kind}">
     <h3>${kind === "template" ? "Templates" : "Archetypes"} <span data-total="${paths.length}">${paths.length}</span></h3>
-    <ul class="files-list">${paths.map((p) => fileRow(r, p)).join("")}</ul>
+    <ul class="files-list">${paths.map((p) => fileRow(r, p, infoFor?.(p))).join("")}</ul>
   </section>`;
 }
 
@@ -373,9 +287,19 @@ async function showFiles(details) {
     return;
   }
   try {
-    const all = await listRepoPaths({ host: r.host, owner: r.owner, repo: r.repo, ref: r.ref });
-    const paths = r.dir ? all.filter((p) => p.startsWith(`${r.dir}/`)) : all;
-    const where = `<code>${esc(r.ref)}</code>${r.dir ? ` in <code>${esc(r.dir)}/</code>` : ""}`;
+    await indexReady;
+    const ix = details.dataset.live ? undefined : indexed(r);
+    let paths, infoFor;
+    if (ix) {
+      const byPath = new Map(ix.files.map((f) => [f[0], f]));
+      paths = [...byPath.keys()];
+      infoFor = (p) => byPath.get(p);
+    } else {
+      const all = await listRepoPaths({ host: r.host, owner: r.owner, repo: r.repo, ref: r.ref });
+      paths = r.dir ? all.filter((p) => p.startsWith(`${r.dir}/`)) : all;
+    }
+    const where = `<code>${esc(r.ref)}</code>${r.dir ? ` in <code>${esc(r.dir)}/</code>` : ""}`
+      + (ix ? ` · from the index, built ${esc(relTime(state.index.built))} · <button type="button" class="ghost" data-live title="List the files on ${esc(HOST_LABEL[r.host])} now and read each one">Read live</button>` : "");
     if (!paths.length) {
       body.innerHTML = `<p class="files-note">No .adl, .adls, .oet, .opt or .t.json files on ${where}.</p>`;
       return;
@@ -386,7 +310,7 @@ async function showFiles(details) {
     details.querySelector("summary").textContent =
       `Templates and archetypes: ${plural(templates.length, "template", "templates")}, ${plural(archetypes.length, "archetype", "archetypes")}`;
     body.innerHTML = `<p class="files-note">On ${where}</p>`
-      + fileGroupHtml(r, "template", templates) + fileGroupHtml(r, "archetype", archetypes)
+      + fileGroupHtml(r, "template", templates, infoFor) + fileGroupHtml(r, "archetype", archetypes, infoFor)
       + `<p class="files-note f-nomatch" hidden>No templates or archetypes match the filter.</p>`;
     filterFiles(body, $("file-filter").value);
     for (const li of body.querySelectorAll("li[data-src]")) observer.observe(li);
@@ -396,11 +320,42 @@ async function showFiles(details) {
   }
 }
 
-/** Applies the page's file filter to every repository's file list that has been read. */
+/**
+ * Applies the page's file filter. Indexed repositories are searched whole: those with
+ * matches open their list, the others are hidden. Repositories not in the index are
+ * filtered only where their list is open.
+ */
 function filterAllFiles() {
-  for (const body of $("results").querySelectorAll(".files-body")) {
-    if (body.querySelector(".f-group")) filterFiles(body, $("file-filter").value);
+  const text = $("file-filter").value;
+  const words = text.toLowerCase().split(/\s+/).filter(Boolean);
+  let files = 0, repos = 0, unindexed = 0;
+  for (const article of $("results").querySelectorAll(".repo")) {
+    const details = article.querySelector("details[data-files]");
+    const r = repoById(article.dataset.id);
+    const ix = r && !details.dataset.live ? indexed(r) : undefined;
+    if (!words.length) {
+      article.hidden = false;
+      if (details.dataset.auto) { delete details.dataset.auto; details.open = false; }
+    } else if (ix) {
+      const n = ix.files.filter((f) => { const hay = indexHay(f); return words.every((w) => hay.includes(w)); }).length;
+      article.hidden = n === 0;
+      if (n) {
+        files += n; repos++;
+        if (!details.open) { details.dataset.auto = "1"; details.open = true; }
+      }
+    } else {
+      article.hidden = false;
+      unindexed++;
+    }
+    const body = details.querySelector(".files-body");
+    if (body.querySelector(".f-group")) filterFiles(body, text);
   }
+  const status = $("file-status");
+  if (!words.length || !state.index) { status.hidden = true; return; }
+  status.hidden = false;
+  status.innerHTML = `<b>${files}</b> ${files === 1 ? "template or archetype matches" : "templates and archetypes match"} “${esc(text.trim())}” in ${plural(repos, "repository", "repositories")}`
+    + ` (from the index built ${esc(relTime(state.index.built))})`
+    + (unindexed ? `. ${plural(unindexed, "repository is", "repositories are")} not in the index; ${unindexed === 1 ? "it is" : "they are"} filtered only when opened.` : ".");
 }
 
 /** Shows only the rows whose name, RM type, format, path or (once read) description has every word. */
@@ -411,7 +366,7 @@ function filterFiles(body, text) {
     let shown = 0;
     const rows = group.querySelectorAll("li[data-path]");
     for (const li of rows) {
-      const hay = `${li.textContent} ${li.querySelector(".f-name")?.title ?? ""}`.toLowerCase();
+      const hay = `${li.textContent} ${li.querySelector(".f-name")?.title ?? ""} ${li.dataset.extra ?? ""}`.toLowerCase();
       const ok = words.every((w) => hay.includes(w));
       li.hidden = !ok;
       if (ok) shown++;
@@ -523,7 +478,11 @@ function init() {
   const p = new URLSearchParams(location.search);
   $("filter").value = p.get("q") ?? "";
   $("file-filter").value = p.get("files") ?? "";
-  $("file-filter").addEventListener("input", () => { filterAllFiles(); syncUrl(); });
+  let filterTimer;
+  $("file-filter").addEventListener("input", () => {
+    clearTimeout(filterTimer);
+    filterTimer = setTimeout(() => { filterAllFiles(); syncUrl(); }, 200);
+  });
   if (HOSTS.includes(p.get("host"))) $("host").value = p.get("host");
   if (["stars", "name"].includes(p.get("sort"))) $("sort").value = p.get("sort");
 
@@ -537,6 +496,14 @@ function init() {
     syncUrl();
   });
   $("results").addEventListener("click", (e) => {
+    const live = e.target.closest("[data-live]");
+    if (live) {
+      const details = live.closest("details[data-files]");
+      details.dataset.live = "1";
+      delete details.dataset.loaded;
+      showFiles(details);
+      return;
+    }
     const rm = e.target.closest("[data-remove]");
     if (rm) {
       state.added = state.added.filter((r) => repoId(r) !== rm.dataset.remove);
@@ -556,6 +523,7 @@ function init() {
   });
 
   setTopics(parseTopics(p.get("topic")) ?? DEFAULT_TOPICS);
+  indexReady.then((ix) => { if (ix) render(); });
   // Repositories added by link (shareable as ?repo=github.com/owner/repo), in order, each opened.
   (async () => {
     const errors = [];
