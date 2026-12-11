@@ -4,8 +4,8 @@
 // same repository (and, failing that, from the openEHR CKM mirror) and the
 // whole set is flattened in the browser with ehrtslib.
 
-import { prepareAdl, toPlain, v, buildMeta, fromWebTemplate, resolveSourceUrl, adlComments, adlArchetypeId, gitlabProjectId, gitlabRawUrl, bindingIndex, parseBinding, mergeBindings, archetypeSlots, TermLookup } from "./model.js?v=2026-12-09.42";
-import { parseOet, buildOetView, oetMeta } from "./oet.js?v=2026-12-09.42";
+import { prepareAdl, toPlain, v, buildMeta, fromWebTemplate, resolveSourceUrl, adlComments, adlArchetypeId, gitlabProjectId, gitlabRawUrl, bindingIndex, parseBinding, mergeBindings, archetypeSlots, TermLookup } from "./model.js?v=2026-12-11.1";
+import { parseOet, buildOetView, oetMeta } from "./oet.js?v=2026-12-11.1";
 
 /** Where archetypes not found in the template's own repository are looked up. */
 export const FALLBACK_REPOS = [

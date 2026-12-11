@@ -83,6 +83,12 @@ root node and a link to view it here. Other topics can be searched with
 
 To have a repository listed, add one of those topics to it.
 
+Any other public repository can be listed by pasting its link into **Or list any repository**
+(for example `https://github.com/bgsi-registry/OpenEHR-registry-template`). A link to a branch
+or folder (`…/tree/<branch>/<folder>` on GitHub, `…/-/tree/…` on GitLab, `…/src/branch/…` on
+Codeberg) lists only that branch or folder. Added repositories go into the URL as
+`search.html?repo=github.com/owner/repo` (repeatable), so the list can be shared.
+
 Notes:
 
 - GitHub allows 10 unauthenticated searches a minute (one per topic is used); results

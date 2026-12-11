@@ -3,9 +3,9 @@
 // lists the templates and archetypes in each one, with the root node's
 // description and a link to view them in the viewer. Runs in the browser.
 
-import { listRepoPaths, viewUrlFor, resolveSourceUrl } from "./template.js?v=2026-12-09.42";
-import { summarise, fileGroup, fileFormat, rmTypeOf } from "./summary.js?v=2026-12-09.42";
-import { HOST_LABEL, hostIcon } from "./hosts.js?v=2026-12-09.42";
+import { listRepoPaths, viewUrlFor, resolveSourceUrl } from "./template.js?v=2026-12-11.1";
+import { summarise, fileGroup, fileFormat, rmTypeOf } from "./summary.js?v=2026-12-11.1";
+import { HOST_LABEL, hostIcon } from "./hosts.js?v=2026-12-11.1";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -17,7 +17,7 @@ const HOSTS = ["github", "gitlab", "codeberg"];
 const LANG = (navigator.language || "en").split("-")[0].toLowerCase();
 
 const emptyRepos = () => Object.fromEntries(HOSTS.map((h) => [h, []]));
-const state = { topics: DEFAULT_TOPICS, repos: emptyRepos(), status: {}, stale: {} };
+const state = { topics: DEFAULT_TOPICS, repos: emptyRepos(), status: {}, stale: {}, added: [] };
 
 const topicLink = (host, topic) => ({
   github: `https://github.com/topics/${encodeURIComponent(topic)}`,
@@ -40,6 +40,22 @@ function store(key, data) {
 
 // ---------- Repository search ----------
 
+const fromGithub = (r) => ({
+  host: "github", owner: r.owner.login, repo: r.name, ref: r.default_branch,
+  url: r.html_url, description: r.description ?? "", topics: r.topics ?? [],
+  stars: r.stargazers_count ?? 0, updated: r.pushed_at ?? r.updated_at, archived: r.archived,
+});
+const fromCodeberg = (r) => ({
+  host: "codeberg", owner: r.owner.login, repo: r.name, ref: r.default_branch,
+  url: r.html_url, description: r.description ?? "", topics: r.topics ?? [],
+  stars: r.stars_count ?? 0, updated: r.updated_at, archived: r.archived,
+});
+const fromGitlab = (r) => ({
+  host: "gitlab", owner: r.namespace?.full_path ?? r.path_with_namespace.split("/").slice(0, -1).join("/"), repo: r.path,
+  ref: r.default_branch, url: r.web_url, readme: r.readme_url, description: r.description ?? "",
+  topics: r.topics ?? r.tag_list ?? [], stars: r.star_count ?? 0, updated: r.last_activity_at, archived: r.archived,
+});
+
 async function searchGithub(topic) {
   const out = [];
   for (let page = 1; page <= 10; page++) {
@@ -52,11 +68,7 @@ async function searchGithub(topic) {
     }
     const json = await res.json();
     for (const r of json.items ?? []) {
-      out.push({
-        host: "github", owner: r.owner.login, repo: r.name, ref: r.default_branch,
-        url: r.html_url, description: r.description ?? "", topics: r.topics ?? [],
-        stars: r.stargazers_count ?? 0, updated: r.pushed_at ?? r.updated_at, archived: r.archived,
-      });
+      out.push(fromGithub(r));
     }
     if (out.length >= (json.total_count ?? 0) || !(json.items ?? []).length) break;
   }
@@ -75,11 +87,7 @@ async function searchCodeberg(topic) {
     for (const r of data) {
       // `topic=true` matches topics by prefix, so keep exact matches only.
       if (!(r.topics ?? []).map((t) => t.toLowerCase()).includes(topic)) continue;
-      out.push({
-        host: "codeberg", owner: r.owner.login, repo: r.name, ref: r.default_branch,
-        url: r.html_url, description: r.description ?? "", topics: r.topics ?? [],
-        stars: r.stars_count ?? 0, updated: r.updated_at, archived: r.archived,
-      });
+      out.push(fromCodeberg(r));
     }
     if (data.length < 50) break;
   }
@@ -106,11 +114,7 @@ async function searchGitlab(topic) {
       const res = await get(`${api}/projects?topic=${encodeURIComponent(name)}&per_page=100&page=${page}`);
       const data = await res.json();
       for (const r of data) {
-        out.push({
-          host: "gitlab", owner: r.namespace?.full_path ?? r.path_with_namespace.split("/").slice(0, -1).join("/"), repo: r.path,
-          ref: r.default_branch, url: r.web_url, readme: r.readme_url, description: r.description ?? "",
-          topics: r.topics ?? r.tag_list ?? [], stars: r.star_count ?? 0, updated: r.last_activity_at, archived: r.archived,
-        });
+        out.push(fromGitlab(r));
       }
       if (!res.headers.get("x-next-page")) break;
     }
@@ -140,6 +144,97 @@ async function searchHost(host) {
     }
   }
   return { repos: [...byId.values()], error: errors[0], complete: !errors.length };
+}
+
+// ---------- Repositories added by link ----------
+
+/**
+ * Reads a repository link: https://github.com/o/r, …/tree/<branch>[/folder],
+ * https://gitlab.com/group/sub/r[/-/tree/<branch>/folder], https://codeberg.org/o/r[/src/branch/<branch>/folder].
+ * Also accepts "github.com/o/r" without the scheme.
+ */
+function parseRepoLink(text) {
+  let u;
+  try { u = new URL(/^https?:\/\//i.test(text) ? text.trim() : `https://${text.trim()}`); } catch { return undefined; }
+  const host = { "github.com": "github", "www.github.com": "github", "gitlab.com": "gitlab", "codeberg.org": "codeberg" }[u.hostname.toLowerCase()];
+  if (!host) return undefined;
+  let segs = u.pathname.split("/").filter(Boolean).map(decodeURIComponent);
+  let ref, dir;
+  if (host === "gitlab") {
+    const dash = segs.indexOf("-");
+    const rest = dash >= 0 ? segs.slice(dash + 1) : [];
+    if (dash >= 0) segs = segs.slice(0, dash);
+    if (["tree", "blob"].includes(rest[0]) && rest[1]) { ref = rest[1]; dir = rest.slice(2).join("/"); }
+    if (segs.length < 2) return undefined;
+    return { host, owner: segs.slice(0, -1).join("/"), repo: segs.at(-1).replace(/\.git$/, ""), ref, dir };
+  }
+  if (segs.length < 2) return undefined;
+  const [owner, repo, kind, ...rest] = segs;
+  if (host === "github" && ["tree", "blob"].includes(kind) && rest[0]) { ref = rest[0]; dir = rest.slice(1).join("/"); }
+  if (host === "codeberg" && kind === "src" && ["branch", "tag", "commit"].includes(rest[0]) && rest[1]) { ref = rest[1]; dir = rest.slice(2).join("/"); }
+  return { host, owner, repo: repo.replace(/\.git$/, ""), ref, dir };
+}
+
+/** The repository's details from its host, in the same shape as a search result. */
+async function fetchRepo(link) {
+  const { host, owner, repo } = link;
+  const url = host === "github" ? `https://api.github.com/repos/${owner}/${repo}`
+    : host === "codeberg" ? `https://codeberg.org/api/v1/repos/${owner}/${repo}`
+    : `https://gitlab.com/api/v4/projects/${encodeURIComponent(`${owner}/${repo}`)}`;
+  let res;
+  try { res = await fetch(url, host === "github" ? { headers: { Accept: "application/vnd.github+json" } } : {}); } catch { res = undefined; }
+  if (res?.ok) {
+    const json = await res.json();
+    const r = (host === "github" ? fromGithub : host === "codeberg" ? fromCodeberg : fromGitlab)(json);
+    return { ...r, ref: link.ref ?? r.ref, pinned: !!link.ref, dir: link.dir || undefined, added: true };
+  }
+  if (res?.status === 404) throw new Error(`${HOST_LABEL[host]} has no public repository ${owner}/${repo}.`);
+  // Rate limited or unreachable: carry on with what the link says (GitHub reads "HEAD" as the default branch).
+  if (!link.ref && host !== "github") throw new Error(`Could not reach ${HOST_LABEL[host]}; try again shortly.`);
+  return {
+    host, owner, repo, ref: link.ref ?? "HEAD", pinned: !!link.ref, dir: link.dir || undefined, added: true,
+    url: `https://${host === "github" ? "github.com" : host === "gitlab" ? "gitlab.com" : "codeberg.org"}/${owner}/${repo}`,
+    description: "", topics: [], stars: undefined, updated: undefined,
+  };
+}
+
+// The repository's own link form (without "https://"), so it reads back the same.
+function linkKey(r) {
+  const base = `${r.host === "github" ? "github.com" : r.host === "gitlab" ? "gitlab.com" : "codeberg.org"}/${r.owner}/${r.repo}`;
+  if (!r.pinned) return base;
+  const tail = `${r.ref}${r.dir ? `/${r.dir}` : ""}`;
+  return r.host === "github" ? `${base}/tree/${tail}` : r.host === "gitlab" ? `${base}/-/tree/${tail}` : `${base}/src/branch/${tail}`;
+}
+
+/** Adds the repository and opens its file list; returns an error message, if any. */
+async function addRepo(text, { open = true } = {}) {
+  const note = $("add-note");
+  const link = parseRepoLink(text);
+  if (!link) {
+    note.textContent = `"${text}" is not a GitHub, GitLab or Codeberg repository link (e.g. https://github.com/owner/repo).`;
+    note.className = "add-note err";
+    return note.textContent;
+  }
+  note.textContent = `Reading ${link.owner}/${link.repo}…`;
+  note.className = "add-note";
+  try {
+    const r = await fetchRepo(link);
+    state.added = state.added.filter((a) => repoId(a) !== repoId(r));
+    state.added.unshift(r);
+    note.textContent = "";
+    $("add-repo").value = "";
+    render();
+    syncUrl();
+    if (open) {
+      const el = $("results").querySelector(`.repo[data-id="${CSS.escape(repoId(r))}"]`);
+      el?.querySelector("details[data-files]")?.setAttribute("open", "");
+      el?.scrollIntoView({ block: "nearest" });
+    }
+  } catch (e) {
+    note.textContent = e.message;
+    note.className = "add-note err";
+    return e.message;
+  }
 }
 
 // The last complete answer per host and topic set, kept across visits so a
@@ -208,39 +303,41 @@ function render() {
   const q = $("filter").value.trim();
   const host = $("host").value;
   const sort = $("sort").value;
+  const addedIds = new Set(state.added.map(repoId));
   const list = HOSTS.flatMap((h) => state.repos[h])
-    .filter((r) => (!host || r.host === host) && matches(r, q));
+    .filter((r) => !addedIds.has(repoId(r)) && (!host || r.host === host) && matches(r, q));
   list.sort((a, b) =>
     sort === "stars" ? b.stars - a.stars || a.repo.localeCompare(b.repo)
     : sort === "name" ? `${a.owner}/${a.repo}`.localeCompare(`${b.owner}/${b.repo}`, undefined, { sensitivity: "base" })
     : Date.parse(b.updated ?? 0) - Date.parse(a.updated ?? 0));
 
   const busy = Object.values(state.status).includes("loading");
-  if (!list.length) {
-    $("results").innerHTML = `<p class="none">${busy ? "Searching…" : q || host ? "No repositories match the filter." : "No repositories found with these topics."}</p>`;
-    return;
-  }
-  $("results").innerHTML = list.map((r) => `<article class="repo" data-id="${esc(repoId(r))}">
+  const none = list.length ? "" : `<p class="none">${busy ? "Searching…" : q || host ? "No repositories match the filter." : "No repositories found with these topics."}</p>`;
+  // Keep open file lists open across re-renders.
+  const wasOpen = new Set([...$("results").querySelectorAll(".repo")].filter((a) => a.querySelector("details[data-files]")?.open).map((a) => a.dataset.id));
+  $("results").innerHTML = [...state.added, ...list].map((r) => `<article class="repo${r.added ? " added" : ""}" data-id="${esc(repoId(r))}">
       <div class="repo-top">
         <a class="repo-name" href="${esc(r.url)}" target="_blank" rel="noopener"><span class="owner">${esc(r.owner)} /</span> ${esc(r.repo)}</a>
         <span class="host">${hostIcon(r.host, 18)}</span>
+        ${r.added ? `<span class="chip added">added by link</span>` : ""}
         ${r.archived ? `<span class="chip">archived</span>` : ""}
-        <span class="repo-meta"><a href="${esc(r.readme ?? `${r.url}#readme`)}" target="_blank" rel="noopener">README</a> · ★ ${r.stars} · updated ${esc(relTime(r.updated))}</span>
+        <span class="repo-meta"><a href="${esc(r.readme ?? `${r.url}#readme`)}" target="_blank" rel="noopener">README</a>${r.stars != null ? ` · ★ ${r.stars}` : ""}${r.updated ? ` · updated ${esc(relTime(r.updated))}` : ""}${r.added ? ` · <button type="button" class="ghost" data-remove="${esc(repoId(r))}" title="Remove from this list">Remove</button>` : ""}</span>
       </div>
       ${r.description.trim()
         ? `<p class="repo-desc">${esc(r.description)}</p>`
         : `<p class="repo-desc missing">No description on ${HOST_LABEL[r.host]}.</p>`}
       <div class="topics">${r.topics.map((t) => `<button type="button" class="${state.topics.includes(t.toLowerCase()) ? "searched" : ""}" data-topic="${esc(t)}" title="Filter by ${esc(t)}">${esc(t)}</button>`).join("")}</div>
-      <details data-files><summary>Templates and archetypes</summary><div class="files-body"><p class="files-note">Listing…</p></div></details>
-    </article>`).join("");
+      <details data-files${wasOpen.has(repoId(r)) ? " open" : ""}><summary>Templates and archetypes</summary><div class="files-body"><p class="files-note">Listing…</p></div></details>
+    </article>`).join("") + none;
   for (const el of $("results").querySelectorAll("details[data-files]")) {
     el.addEventListener("toggle", () => { if (el.open) showFiles(el); });
+    if (el.open) showFiles(el);
   }
 }
 
 // ---------- Rendering: files in a repository ----------
 
-const repoById = (id) => HOSTS.flatMap((h) => state.repos[h]).find((r) => repoId(r) === id);
+const repoById = (id) => [...state.added, ...HOSTS.flatMap((h) => state.repos[h])].find((r) => repoId(r) === id);
 const baseName = (p) => p.split("/").pop().replace(/\.(adls?|oet|opt|t\.json)$/i, "");
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
@@ -276,9 +373,11 @@ async function showFiles(details) {
     return;
   }
   try {
-    const paths = await listRepoPaths({ host: r.host, owner: r.owner, repo: r.repo, ref: r.ref });
+    const all = await listRepoPaths({ host: r.host, owner: r.owner, repo: r.repo, ref: r.ref });
+    const paths = r.dir ? all.filter((p) => p.startsWith(`${r.dir}/`)) : all;
+    const where = `<code>${esc(r.ref)}</code>${r.dir ? ` in <code>${esc(r.dir)}/</code>` : ""}`;
     if (!paths.length) {
-      body.innerHTML = `<p class="files-note">No .adl, .adls, .oet, .opt or .t.json files on <code>${esc(r.ref)}</code>.</p>`;
+      body.innerHTML = `<p class="files-note">No .adl, .adls, .oet, .opt or .t.json files on ${where}.</p>`;
       return;
     }
     const templates = paths.filter((p) => fileGroup(p) === "template").sort((a, b) => baseName(a).localeCompare(baseName(b)));
@@ -286,7 +385,7 @@ async function showFiles(details) {
       .sort((a, b) => (rmTypeOf(a) ?? "").localeCompare(rmTypeOf(b) ?? "") || baseName(a).localeCompare(baseName(b)));
     details.querySelector("summary").textContent =
       `Templates and archetypes: ${plural(templates.length, "template", "templates")}, ${plural(archetypes.length, "archetype", "archetypes")}`;
-    body.innerHTML = `<p class="files-note">On <code>${esc(r.ref)}</code></p>`
+    body.innerHTML = `<p class="files-note">On ${where}</p>`
       + fileGroupHtml(r, "template", templates) + fileGroupHtml(r, "archetype", archetypes);
     for (const li of body.querySelectorAll("li[data-src]")) observer.observe(li);
   } catch (e) {
@@ -376,6 +475,7 @@ function syncUrl() {
   if ($("filter").value.trim()) p.set("q", $("filter").value.trim());
   if ($("host").value) p.set("host", $("host").value);
   if ($("sort").value !== "updated") p.set("sort", $("sort").value);
+  for (const r of [...state.added].reverse()) p.append("repo", linkKey(r));
   const qs = p.toString();
   history.replaceState(null, "", qs ? `?${qs}` : location.pathname);
 }
@@ -395,6 +495,7 @@ function init() {
   if (["stars", "name"].includes(p.get("sort"))) $("sort").value = p.get("sort");
 
   $("search-form").addEventListener("submit", (e) => e.preventDefault());
+  $("add-form").addEventListener("submit", (e) => { e.preventDefault(); addRepo($("add-repo").value); });
   for (const id of ["filter", "host", "sort"]) $(id).addEventListener("input", () => { render(); syncUrl(); });
   $("topic").addEventListener("change", () => {
     const t = parseTopics($("topic").value);
@@ -403,6 +504,13 @@ function init() {
     syncUrl();
   });
   $("results").addEventListener("click", (e) => {
+    const rm = e.target.closest("[data-remove]");
+    if (rm) {
+      state.added = state.added.filter((r) => repoId(r) !== rm.dataset.remove);
+      render();
+      syncUrl();
+      return;
+    }
     const t = e.target.closest("[data-topic]");
     if (!t) return;
     $("filter").value = t.dataset.topic;
@@ -415,6 +523,15 @@ function init() {
   });
 
   setTopics(parseTopics(p.get("topic")) ?? DEFAULT_TOPICS);
+  // Repositories added by link (shareable as ?repo=github.com/owner/repo), in order, each opened.
+  (async () => {
+    const errors = [];
+    for (const link of p.getAll("repo").slice(0, 10)) {
+      const err = await addRepo(link, { open: true });
+      if (err) errors.push(err);
+    }
+    if (errors.length) { $("add-note").textContent = errors.join(" "); $("add-note").className = "add-note err"; }
+  })();
 }
 
 init();

@@ -7,9 +7,9 @@
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="assets/favicon.png" type="image/png" sizes="100x100">
 <link rel="apple-touch-icon" href="assets/favicon.png">
-<link rel="stylesheet" href="styles.css?v=2026-12-09.42">
-<link rel="stylesheet" href="search.css?v=2026-12-09.42">
-<script type="module" src="search.js?v=2026-12-09.42"></script>
+<link rel="stylesheet" href="styles.css?v=2026-12-11.1">
+<link rel="stylesheet" href="search.css?v=2026-12-11.1">
+<script type="module" src="search.js?v=2026-12-11.1"></script>
 </head>
 <body>
 <header class="bar">
@@ -39,13 +39,19 @@
     <p class="topic-links" id="topic-links"></p>
     <p>Open a repository to see its templates and archetypes, with the description of each one's root node, and view them here.</p>
     <p id="source-status" class="source-status"></p>
+    <form id="add-form" class="add-repo">
+      <label for="add-repo">Or list any repository:</label>
+      <input id="add-repo" type="url" placeholder="https://github.com/owner/repo" spellcheck="false" autocomplete="off">
+      <button type="submit">List files</button>
+    </form>
+    <p id="add-note" class="add-note" aria-live="polite"></p>
   </section>
 
   <section id="results" class="results" aria-live="polite"></section>
 
   <p class="hint">To list your own repository here, add the topic <code>openehr-content</code> or <code>openehr-knowledge-resources</code> to it
     (GitHub: the ⚙ next to <i>About</i>; GitLab: <i>Settings › General › Topics</i>; Codeberg: <i>Manage topics</i> on the repository page).
-    Shareable link: <code>search.html?topic=a,b&amp;q=…</code></p>
+    Shareable link: <code>search.html?topic=a,b&amp;q=…&amp;repo=github.com/owner/repo</code></p>
 </main>
 
 <footer>

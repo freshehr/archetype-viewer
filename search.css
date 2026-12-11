@@ -72,3 +72,18 @@ main { width: 100%; max-width: 980px; margin: 0 auto; padding: 20px; }
   main { padding: 16px; }
   .repo-meta { margin-left: 0; width: 100%; }
 }
+
+/* Repositories added by link */
+.add-repo { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 14px 0 4px; }
+.add-repo label { color: var(--muted); font-size: 14px; }
+.add-repo input { flex: 1 1 320px; max-width: 560px; }
+.add-note { font-size: 13px; min-height: 1em; }
+.add-note.err { color: #b3261e; }
+.repo.added { border-color: var(--accent); }
+.chip.added { background: var(--accent); color: var(--accent-ink); }
+.repo-meta button.ghost { font-size: 12px; padding: 0 6px; }
+.add-repo input {
+  padding: 7px 10px; font: inherit; font-size: 14px; min-width: 0;
+  border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink);
+}
+.add-repo input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
